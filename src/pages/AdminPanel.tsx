@@ -716,10 +716,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   };
 
   // Handle Email Sending
-  const handleSendEmail = (e: React.FormEvent) => {
+  const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailForm.recipientEmail.trim() || !emailForm.subject.trim()) return;
-    const res = sendCustomEmail({
+    const res = await sendCustomEmail({
       recipientEmail: emailForm.recipientEmail,
       recipientName: emailForm.recipientName || 'Valued Guest',
       subject: emailForm.subject,
@@ -773,8 +773,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   };
 
   // Handle Email Resend
-  const handleResendEmail = (orderId: string) => {
-    const res = resendConfirmationEmail(orderId);
+  const handleResendEmail = async (orderId: string) => {
+    const res = await resendConfirmationEmail(orderId);
     showToast(res.message);
   };
 
@@ -2468,7 +2468,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               </div>
 
               <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">Event Banner Image (Cloudinary)</label>
+                <label className="block text-[#64748B] font-bold">
+                  Event Banner Image (Cloudinary){' '}
+                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                    (Recommended: 1920 × 800 px · 16:9 Widescreen for Hero & Header)
+                  </span>
+                </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
                     {uploadingField === 'add_event_banner' ? (
@@ -2523,7 +2528,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
               <div className="space-y-2">
                 <label className="block text-[#64748B] font-bold">
-                  Venue / Circuit Map Image (Optional · Cloudinary)
+                  Venue / Circuit Map Image (Optional · Cloudinary){' '}
+                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                    (Recommended: 1200 × 800 px · Clear layout vector/image)
+                  </span>
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
@@ -2701,7 +2709,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               </div>
 
               <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">Event Banner Image (Cloudinary)</label>
+                <label className="block text-[#64748B] font-bold">
+                  Event Banner Image (Cloudinary){' '}
+                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                    (Recommended: 1920 × 800 px · 16:9 Widescreen)
+                  </span>
+                </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
                     {uploadingField === 'edit_event_banner' ? (
@@ -2761,7 +2774,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
               <div className="space-y-2">
                 <label className="block text-[#64748B] font-bold">
-                  Venue / Circuit Map Image (Optional · Cloudinary)
+                  Venue / Circuit Map Image (Optional · Cloudinary){' '}
+                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                    (Recommended: 1200 × 800 px · Clear layout)
+                  </span>
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
@@ -3084,7 +3100,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block text-[#64748B] font-bold">Ticket Image (Cloudinary)</label>
+                  <label className="block text-[#64748B] font-bold">
+                    Ticket Image (Cloudinary){' '}
+                    <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                      (Recommended: 800 × 600 px · 4:3 Card Format)
+                    </span>
+                  </label>
                   {cloudinaryReady === false && (
                     <span className="text-[10px] text-amber-700 font-medium">
                       Set CLOUDINARY_* env vars to enable direct upload
@@ -3369,7 +3390,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               </div>
 
               <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">Ticket Image (Cloudinary)</label>
+                <label className="block text-[#64748B] font-bold">
+                  Ticket Image (Cloudinary){' '}
+                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
+                    (Recommended: 800 × 600 px · 4:3 Card Format)
+                  </span>
+                </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
                     {uploadingField === 'edit_ticket_image' ? (

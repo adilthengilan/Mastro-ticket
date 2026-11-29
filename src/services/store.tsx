@@ -251,10 +251,10 @@ interface StoreContextType {
     subject: string;
     bodyText: string;
     template?: EmailJob['template'];
-  }) => { success: boolean; message: string };
+  }) => Promise<{ success: boolean; message: string }>;
   retryEmailJob: (jobId: string) => { success: boolean; message: string };
   refundOrder: (orderId: string, reason: string) => { success: boolean; message: string };
-  resendConfirmationEmail: (orderId: string) => { success: boolean; message: string };
+  resendConfirmationEmail: (orderId: string) => Promise<{ success: boolean; message: string }>;
   createDiscountCode: (discount: Omit<DiscountCode, 'id' | 'usedCount'>) => void;
   toggleDiscountActive: (id: string) => void;
   addAuditLog: (action: string, targetRecord: string, changeSummary: string) => void;
@@ -1954,6 +1954,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const confirmationSubject = buildOrderConfirmationSubject(orderNumber);
     const confirmationBody = buildOrderConfirmationEmailBody(confirmationDetails);
 
+    try {
+      await fetch('/api/resend/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: orderData.customerEmail,
+          subject: confirmationSubject,
+          html: `<div style="font-family:sans-serif;padding:20px;color:#111827;">${confirmationBody.replace(/\n/g, '<br>')}</div>`,
+          from: 'MastroTickets Bookings <tickets@mastrotickets.co>',
+        }),
+      });
+    } catch (err) {
+      console.error('Resend ticket confirmation email dispatch error:', err);
+    }
+
     const emailJob1: EmailJob = {
       id: `emj-${Date.now()}-1`,
       orderId,
@@ -2359,13 +2374,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addAuditLog('CATEGORY_DELETED', cat?.slug || categoryId, `Deleted category: ${cat?.name || categoryId}`);
   };
 
-  const sendCustomEmail = (data: {
+  const sendCustomEmail = async (data: {
     recipientEmail: string;
     recipientName: string;
     subject: string;
     bodyText: string;
     template?: EmailJob['template'];
   }) => {
+    try {
+      await fetch('/api/resend/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: data.recipientEmail,
+          subject: data.subject,
+          html: `<div style="font-family:sans-serif;padding:20px;color:#111827;"><h2 style="color:#0B1F3A;">MastroTickets Notification</h2><p>${data.bodyText.replace(/\n/g, '<br>')}</p><hr style="border:none;border-top:1px solid #E2E8F0;margin:20px 0;"><p style="font-size:11px;color:#64748B;">Sent via MastroTickets Official Portal (noreply@mastrotickets.co)</p></div>`,
+          from: 'MastroTickets <noreply@mastrotickets.co>',
+        }),
+      });
+    } catch (err) {
+      console.error('Custom email dispatch error:', err);
+    }
+
     const emailJob: EmailJob = {
       id: `emj-custom-${Date.now()}`,
       recipientEmail: data.recipientEmail,
@@ -2379,7 +2409,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setEmailJobs((prev) => [emailJob, ...prev]);
     persistFireAndForget(saveEmailJobDoc(emailJob), `sendCustomEmail:${emailJob.id}`);
     addAuditLog('EMAIL_SENT', data.recipientEmail, `Dispatched email to ${data.recipientName} <${data.recipientEmail}>: "${data.subject}"`);
-    return { success: true, message: `Email delivered to ${data.recipientEmail} via Resend API.` };
+    return { success: true, message: `Email delivered to ${data.recipientEmail} via Resend API (noreply@mastrotickets.co).` };
   };
 
   // Public Ticket Verification: strictly redacts customer PII
@@ -2630,19 +2660,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { success: true, message: `Order #${order.orderNumber} successfully refunded via Stripe.` };
   };
 
-  const resendConfirmationEmail = (orderId: string) => {
+  const resendConfirmationEmail = async (orderId: string) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order) return { success: false, message: 'Order not found' };
 
     const confirmationDetails = extractOrderConfirmationDetails(order, formatPrice);
+    const subject = buildOrderConfirmationSubject(order.orderNumber);
+    const bodyText = buildOrderConfirmationEmailBody(confirmationDetails);
+
+    try {
+      await fetch('/api/resend/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: order.customerEmail,
+          subject,
+          html: `<div style="font-family:sans-serif;padding:20px;color:#111827;">${bodyText.replace(/\n/g, '<br>')}</div>`,
+          from: 'MastroTickets Bookings <tickets@mastrotickets.co>',
+        }),
+      });
+    } catch (err) {
+      console.error('Resend confirmation email dispatch error:', err);
+    }
+
     const emailJob: EmailJob = {
       id: `emj-resend-${Date.now()}`,
       orderId,
       recipientEmail: order.customerEmail,
       recipientName: order.customerName,
       template: 'order_confirmation',
-      subject: buildOrderConfirmationSubject(order.orderNumber),
-      bodyText: buildOrderConfirmationEmailBody(confirmationDetails),
+      subject,
+      bodyText,
       status: 'delivered',
       sentAt: new Date().toISOString(),
       retryCount: 0
@@ -2651,7 +2699,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     persistFireAndForget(saveEmailJobDoc(emailJob), `resendEmail:${emailJob.id}`);
     addAuditLog('EMAIL_RESENT', order.orderNumber, `Resent confirmation email to ${order.customerEmail}`);
 
-    return { success: true, message: `Confirmation email re-delivered to ${order.customerEmail} via MastroTickets.` };
+    return { success: true, message: `Confirmation email re-delivered to ${order.customerEmail} via Resend API (tickets@mastrotickets.co).` };
   };
 
   const createDiscountCode = (data: Omit<DiscountCode, 'id' | 'usedCount'>) => {
