@@ -444,7 +444,7 @@ export const CustomerReviewsMarquee: React.FC<CustomerReviewsMarqueeProps> = ({
 
       <div className="space-y-4">
         {/* Stream 1: Google Reviews List (Scrolling Left to Right) */}
-        <div style={{ width: '943.2px' }} className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 sm:p-4 overflow-hidden">
+        <div className="w-full max-w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 sm:p-4 overflow-hidden">
           <div className="flex items-center justify-between gap-2 mb-3 px-1">
             <div className="flex items-center gap-2">
               <GoogleLogoIcon className="w-4 h-4" />
@@ -475,7 +475,7 @@ export const CustomerReviewsMarquee: React.FC<CustomerReviewsMarqueeProps> = ({
         </div>
 
         {/* Stream 2: Trustpilot Reviews List (Scrolling Right to Left) */}
-        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 sm:p-4 overflow-hidden">
+        <div className="w-full max-w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 sm:p-4 overflow-hidden">
           <div className="flex items-center justify-between gap-2 mb-3 px-1">
             <div className="flex items-center gap-2">
               <TrustpilotLogoIcon className="w-4 h-4" />

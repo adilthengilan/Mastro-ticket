@@ -85,10 +85,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     currentUser,
     isFirebaseAdmin,
     firebaseAuthEmail,
-    firestoreSyncError,
-    isSyncingFirestore,
-    lastFirestoreSyncAt,
-    syncAllDataToFirestore,
     signInAdminWithGoogle,
     loginWithEmail,
     registerWithEmail,
@@ -162,12 +158,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       }
     }
   }, [isFirebaseAdmin, firebaseAuthEmail]);
-
-  useEffect(() => {
-    if (isAdminAuthenticated) {
-      void syncAllDataToFirestore();
-    }
-  }, [isAdminAuthenticated]);
 
   const handleCloudinaryUpload = async (
     file: File | undefined,
@@ -967,27 +957,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs flex-wrap justify-end">
-          <button
-            type="button"
-            disabled={isSyncingFirestore}
-            onClick={async () => {
-              const res = await syncAllDataToFirestore();
-              showToast(res.message);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-semibold cursor-pointer transition-colors disabled:opacity-60"
-            title={
-              lastFirestoreSyncAt
-                ? `Last synced to Firestore at ${new Date(lastFirestoreSyncAt).toLocaleTimeString()}`
-                : 'Sync all LocalStorage cached records to Cloud Firestore'
-            }
-          >
-            {isSyncingFirestore ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Database className="w-3.5 h-3.5" />
-            )}
-            <span>{isSyncingFirestore ? 'Syncing Firestore...' : 'Sync All to Firestore'}</span>
-          </button>
 
 
 
@@ -1017,27 +986,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           </button>
         </div>
       </div>
-
-      {firestoreSyncError && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>LocalStorage Cache Active:</strong> All tickets, events, categories, and orders are saved in browser LocalStorage cache and automatically queued for Firestore. ({firestoreSyncError})
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const res = await syncAllDataToFirestore();
-              showToast(res.message);
-            }}
-            className="px-3 py-1 rounded bg-amber-800 hover:bg-amber-900 text-white font-bold text-[11px] shrink-0 cursor-pointer"
-          >
-            Retry Firestore Sync
-          </button>
-        </div>
-      )}
 
       {toastMessage && (
         <div className="fixed top-16 right-6 z-50 p-4 bg-white border border-[#15803D] rounded-lg text-xs text-[#15803D] shadow-xl flex items-center gap-2 animate-in slide-in-from-top-2">
@@ -2770,7 +2718,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_banner', (url) => {
-                          setEditingEvent((prev) => (prev ? { ...prev, banner: url } : prev));
+                          setEditingEvent((prev) => {
+                            if (!prev) return prev;
+                            const updated = { ...prev, banner: url };
+                            updateEvent(updated);
+                            return updated;
+                          });
                         });
                         e.target.value = '';
                       }}
@@ -2826,7 +2779,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_venue_map', (url) => {
-                          setEditingEvent((prev) => (prev ? { ...prev, circuitMapSvg: url } : prev));
+                          setEditingEvent((prev) => {
+                            if (!prev) return prev;
+                            const updated = { ...prev, circuitMapSvg: url };
+                            updateEvent(updated);
+                            return updated;
+                          });
                         });
                         e.target.value = '';
                       }}
@@ -3428,7 +3386,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'edit_ticket_image', (url) => {
-                          setEditingTicket((prev) => (prev ? { ...prev, imageUrl: url } : prev));
+                          setEditingTicket((prev) => {
+                            if (!prev) return prev;
+                            const updated = { ...prev, imageUrl: url };
+                            updateTicket(updated);
+                            return updated;
+                          });
                         });
                         e.target.value = '';
                       }}
