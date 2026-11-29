@@ -20,7 +20,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
     cart,
     formatPrice,
     appliedDiscount,
-    createOrder,
+    initiateStripeCheckoutSession,
+    cancelStripeCheckoutSession,
     currentUser,
     isAuthenticated,
     reservationTimeRemaining,
@@ -28,13 +29,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
     reservationExpiredNotice,
     clearReservationExpiredNotice,
     reserveItemsForCart,
-    releaseActiveReservation,
     refreshLiveInventory,
   } = useStore();
 
   const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-  const serviceFees = cart.reduce((acc, item) => acc + item.fee * item.quantity, 0);
-  const tax = Math.round((subtotal + serviceFees) * 0.10);
+  const serviceFees = 0;
+  const tax = 0;
 
   let discountAmount = 0;
   if (appliedDiscount) {
@@ -44,7 +44,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
       discountAmount = appliedDiscount.discountAmount;
     }
   }
-  const grandTotal = subtotal + serviceFees + tax - discountAmount;
+  const grandTotal = subtotal - discountAmount;
 
   // Form State
   const [customerName, setCustomerName] = useState(
@@ -57,36 +57,39 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
   const [street, setStreet] = useState('');
   const [city, setCity] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [taxId, setTaxId] = useState('');
 
   const totalTicketCount = cart.reduce((acc, i) => acc + i.quantity, 0);
 
-  // Payment State (Production Stripe)
-  const [cardHolderName, setCardHolderName] = useState(
-    currentUser.displayName && currentUser.displayName !== 'Guest Customer' ? currentUser.displayName : ''
-  );
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
+  // Payment State (Stripe-Hosted Checkout — No Raw Card Numbers/CVCs Handled by App)
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRevalidatingHold, setIsRevalidatingHold] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [cancelledNotice, setCancelledNotice] = useState('');
   const idempotencyKeyRef = useRef<string>(`chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
-  // Handle Stripe cancellation redirect (?status=cancelled&reservation_id=...)
+  // Handle Stripe cancellation redirect (?status=cancelled&order_id=...&reservation_id=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('status') === 'cancelled') {
-      const cancelledResId = params.get('reservation_id');
+      const cancelledOrderId = params.get('order_id') || undefined;
+      const cancelledResId = params.get('reservation_id') || undefined;
       const handleCancelCleanup = async () => {
         if (cancelledResId) {
           await releaseReservationTransaction(cancelledResId, 'released').catch(() => {});
         }
-        await releaseActiveReservation('payment_cancelled');
+        await cancelStripeCheckoutSession({
+          orderId: cancelledOrderId,
+          reservationId: cancelledResId,
+        });
         await refreshLiveInventory({ eventId: cart[0]?.eventId });
-        setErrorMsg(
-          'Payment Failed: Your payment was cancelled via Stripe gateway and reserved tickets were released.'
+        // Re-acquire fresh 10-minute hold for current cart items so customer can retry seamlessly
+        if (cart.length > 0) {
+          await reserveItemsForCart(cart, cart[0]?.eventId);
+        }
+        idempotencyKeyRef.current = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        setCancelledNotice(
+          'Your Stripe Checkout session was cancelled and no payment was charged. Your ticket selection is ready below whenever you would like to complete checkout.'
         );
       };
       void handleCancelCleanup();
@@ -125,99 +128,98 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
     if (isProcessing) return;
 
     if (!termsAccepted) {
-      setErrorMsg('Please accept the ticket terms and conditions to proceed.');
+      setErrorMsg('Please accept the ticket purchase terms and conditions to proceed.');
       return;
     }
-    if (!customerEmail.includes('@')) {
-      setErrorMsg('Please enter a valid email address for ticket delivery.');
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setErrorMsg('Please enter the primary ticket holder full name.');
       return;
     }
-    if (!cardHolderName.trim() || cardNumber.replace(/\s/g, '').length < 15 || cardExpiry.length < 4 || cardCvc.length < 3) {
-      setErrorMsg('Payment Failed: Please provide valid production credit card details (card number, expiration, CVC).');
+    if (!customerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      setErrorMsg('Please enter a valid email address for mobile ticket delivery.');
       return;
     }
 
     setIsProcessing(true);
     setErrorMsg('');
+    setCancelledNotice('');
     clearReservationExpiredNotice();
 
     const eventId = cart[0]?.eventId || '';
     const attemptKey = idempotencyKeyRef.current;
 
     try {
-      // 1. Live inventory check & atomic reservation immediately before payment gateway confirmation
+      // 1. Live inventory check & atomic 10-minute reservation before creating Stripe Checkout Session
       const reservationResult = await reserveItemsForCart(cart, eventId, attemptKey);
       if (!reservationResult.success || !reservationResult.reservation) {
         await refreshLiveInventory({ eventId });
         setIsProcessing(false);
         setErrorMsg(
           reservationResult.error ||
-            'Payment Failed: Selected tickets are no longer available in live inventory.'
+            'Selected tickets are no longer available in live inventory.'
         );
         return;
       }
 
-      // Populate ticket holder records from primary customer details
+      // Populate attendee records from primary customer details
       const attendees = Array.from({ length: Math.max(1, totalTicketCount) }, () => ({
-        fullName: customerName.trim() || 'Ticket Holder',
-        email: customerEmail,
+        fullName: customerName.trim(),
+        email: customerEmail.trim(),
         ticketId: cart[0]?.ticketTypeId || 'tkt',
       }));
 
-      // 2. Real Stripe Production Payment Gateway Intent Creation & Charge
-      const stripeRes = await fetch('/api/stripe/create-payment-intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: Math.round(grandTotal * 100),
-          currency: 'usd',
-          metadata: {
-            customerEmail,
-            customerName,
-            totalTickets: totalTicketCount,
-          },
-        }),
-      });
-
-      const stripeData = await stripeRes.json();
-      if (!stripeRes.ok || !stripeData.success) {
-        throw new Error(stripeData.message || 'Stripe payment authorization failed.');
-      }
-
-      const cleanCard = cardNumber.replace(/\s/g, '');
-      const cardLast4 = cleanCard.slice(-4) || '4242';
-
-      const order = await createOrder({
-        customerName,
-        customerEmail,
-        customerPhone,
-        customerCountry,
+      // 2. Authoritative Server-Side Stripe Checkout Session Creation
+      const sessionRes = await initiateStripeCheckoutSession({
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim(),
+        customerPhone: customerPhone.trim(),
+        customerCountry: customerCountry.trim(),
         billingAddress: {
-          street,
-          city,
-          postalCode,
-          country: customerCountry,
-          taxId: taxId || undefined,
+          street: street.trim(),
+          city: city.trim(),
+          postalCode: postalCode.trim(),
+          country: customerCountry.trim(),
         },
         attendees,
-        paymentMethod: 'Stripe Production Gateway',
-        cardLast4,
         idempotencyKey: attemptKey,
       });
 
-      setIsProcessing(false);
-      onOrderCompleted(order.id);
-      navigate(`/order-confirmed/${order.id}`);
+      if (!sessionRes.success || !sessionRes.sessionUrl) {
+        idempotencyKeyRef.current = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        setIsProcessing(false);
+        setErrorMsg(
+          sessionRes.message ||
+            'Unable to initialize Stripe Checkout session. Please verify your information and try again.'
+        );
+        return;
+      }
+
+      if (sessionRes.order?.id) {
+        onOrderCompleted(sessionRes.order.id);
+      }
+
+      // 3. Redirect customer to Stripe's PCI-compliant Hosted Checkout Page
+      const targetUrl = sessionRes.sessionUrl;
+      if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+        try {
+          if (window.top && window.top !== window) {
+            window.top.location.href = targetUrl;
+          } else {
+            window.location.assign(targetUrl);
+          }
+        } catch {
+          window.location.assign(targetUrl);
+        }
+      } else {
+        setIsProcessing(false);
+        navigate(targetUrl);
+      }
     } catch (err: any) {
-      // Payment failed -> release held inventory immediately
-      await releaseActiveReservation('payment_failed');
-      await refreshLiveInventory({ eventId });
       idempotencyKeyRef.current = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setIsProcessing(false);
       setErrorMsg(
-        err.message
-          ? `Payment Failed: ${err.message}`
-          : 'Payment Failed: Stripe gateway authorization rejected or network error. Reserved inventory has been released.'
+        err?.message ||
+          'Unable to connect to Stripe Checkout gateway. Please check your connection and try again.'
       );
     }
   };
@@ -440,87 +442,54 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-[#475569] mb-1 font-medium">TRN / Tax ID (Optional for corporate buyers)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 10023490001"
-                    value={taxId}
-                    onChange={(e) => setTaxId(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                  />
-                </div>
               </div>
             </div>
 
-            {/* 3. Stripe Production Payment Gateway */}
+            {/* 3. Stripe Hosted Payment Gateway (PCI-DSS Level 1) */}
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs">
-              <h3 className="font-sports font-bold text-lg text-[#0B1F3A] uppercase tracking-wide mb-3 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#0B1F3A] text-white text-[10px] flex items-center justify-center font-bold">
-                  3
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-sports font-bold text-lg text-[#0B1F3A] uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-[#0B1F3A] text-white text-[10px] flex items-center justify-center font-bold">
+                    3
+                  </span>
+                  <span>Stripe Hosted Payment Gateway</span>
+                </h3>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#15803D]/10 text-[#15803D] flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  <span>PCI-DSS Level 1</span>
                 </span>
-                <span>Stripe Secure Payment Gateway</span>
-              </h3>
+              </div>
+
+              {cancelledNotice && (
+                <div className="mb-3.5 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <span>{cancelledNotice}</span>
+                </div>
+              )}
 
               <div className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[#475569] mb-1 font-medium">Cardholder Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Name on card"
-                    value={cardHolderName}
-                    onChange={(e) => setCardHolderName(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#475569] mb-1 font-medium">Card Number *</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      required
-                      maxLength={19}
-                      placeholder="4532 •••• •••• ••••"
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                    <CreditCard className="w-4 h-4 text-[#64748B] absolute left-3 top-2.5" />
+                <div className="p-4 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-[#0B1F3A] font-semibold">
+                      <CreditCard className="w-4 h-4 text-[#123B67]" />
+                      <span>Redirect to Stripe Secure Checkout</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold text-[#475569]">
+                      <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] rounded">VISA</span>
+                      <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] rounded">MASTERCARD</span>
+                      <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] rounded">AMEX</span>
+                      <span className="px-1.5 py-0.5 bg-white border border-[#CBD5E1] rounded">APPLE / GOOGLE PAY</span>
+                    </div>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[#475569] mb-1 font-medium">Expiration Date *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={5}
-                      placeholder="MM/YY"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[#475569] mb-1 font-medium">CVC / CVV *</label>
-                    <input
-                      type="password"
-                      required
-                      maxLength={4}
-                      placeholder="3 or 4 digits"
-                      value={cardCvc}
-                      onChange={(e) => setCardCvc(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                  </div>
+                  <p className="text-[#475569] leading-relaxed">
+                    For your security, MastroTickets never collects or stores your credit card number or CVC. Clicking{' '}
+                    <strong className="text-[#0B1F3A]">Proceed to Stripe Checkout</strong> locks your 10-minute ticket reservation and redirects you to Stripe&apos;s encrypted payment page to complete your purchase in USD.
+                  </p>
                 </div>
 
                 <div className="p-3 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs flex items-center justify-between text-[#475569]">
-                  <span>Total Production Charge:</span>
-                  <span className="font-mono font-bold text-[#0B1F3A]">{formatPrice(grandTotal)}</span>
+                  <span>Authoritative Checkout Charge (USD):</span>
+                  <span className="font-mono font-bold text-sm text-[#0B1F3A]">{formatPrice(grandTotal)}</span>
                 </div>
               </div>
             </div>
@@ -536,7 +505,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   className="mt-0.5 w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
                 />
                 <label htmlFor="terms" className="cursor-pointer font-sans">
-                  I accept the <span className="text-[#0B1F3A] underline font-medium">Ticket Purchase Terms</span>, acknowledge that tickets are non-refundable except in case of promoter cancellation, and authorize direct charge via Stripe.
+                  I accept the <span className="text-[#0B1F3A] underline font-medium">Ticket Purchase Terms</span>, acknowledge that tickets are non-refundable except in case of promoter cancellation, and authorize payment via Stripe Hosted Checkout.
                 </label>
               </div>
 
@@ -547,8 +516,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                 </div>
               )}
             </div>
-
-
 
           </div>
 
@@ -579,14 +546,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   <span>Subtotal:</span>
                   <span className="font-mono text-[#111827] font-semibold">{formatPrice(subtotal)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Service & Handling:</span>
-                  <span className="font-mono text-[#111827] font-semibold">{formatPrice(serviceFees)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>VAT (10%):</span>
-                  <span className="font-mono text-[#111827] font-semibold">{formatPrice(tax)}</span>
-                </div>
                 {appliedDiscount && (
                   <div className="flex justify-between text-[#15803D]">
                     <span>Discount:</span>
@@ -614,7 +573,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                 {isProcessing ? (
                   <>
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Verifying Stock & Authorizing Payment...</span>
+                    <span>Creating Secure Stripe Session...</span>
                   </>
                 ) : isHoldExpired ? (
                   <>
@@ -624,14 +583,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                 ) : (
                   <>
                     <Lock className="w-4 h-4" />
-                    <span>Pay {formatPrice(grandTotal)} Now</span>
+                    <span>Proceed to Stripe Checkout ({formatPrice(grandTotal)})</span>
                   </>
                 )}
               </button>
 
               <div className="mt-3.5 text-[11px] text-[#64748B] text-center flex items-center justify-center gap-1.5 font-sans">
                 <ShieldCheck className="w-4 h-4 text-[#15803D]" />
-                <span>PCI-DSS Level 1 · 256-bit Encrypted Checkout</span>
+                <span>PCI-DSS Level 1 · Hosted Stripe Checkout</span>
               </div>
             </div>
 

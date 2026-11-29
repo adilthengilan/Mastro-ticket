@@ -1,0 +1,317 @@
+{
+  "tickets": {
+    "tkt-yas-main-verify-1795958435019": {
+      "id": "tkt-yas-main-verify-1795958435019",
+      "eventId": "gp-abudhabi-2026",
+      "category": "grandstand",
+      "raceDay": "3-Day Package",
+      "name": "Main Grandstand Shaded",
+      "section": "Main Grandstand Shaded",
+      "description": "",
+      "price": 567,
+      "fee": 0,
+      "vatIncluded": true,
+      "vatRate": 5,
+      "capacity": 100,
+      "availableQuantity": 1,
+      "status": "low_inventory",
+      "maxPerOrder": 8,
+      "imageUrl": ""
+    }
+  },
+  "discounts": {
+    "VERIFY10": {
+      "id": "disc-verify10",
+      "code": "VERIFY10",
+      "discountPercent": 10,
+      "minSpend": 100,
+      "maxUsage": 100,
+      "usedCount": 0,
+      "active": true
+    }
+  },
+  "reservations": {
+    "res-1795958435090-56dc7e": {
+      "id": "res-1795958435090-56dc7e",
+      "reservationReference": "RES-YAS26-79169",
+      "customerId": "guest",
+      "customerEmail": "adilthengilan123@gmail.com",
+      "eventId": "gp-abudhabi-2026",
+      "items": [
+        {
+          "id": "ci-1",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "abudhabi gp",
+          "circuit": "yas marina circuit",
+          "dates": "Dec 4-6, 2026",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 1
+        }
+      ],
+      "total": 567,
+      "currency": "USD",
+      "status": "active",
+      "createdAt": "2026-11-29T13:20:35.089Z",
+      "expiresAt": "2026-11-29T13:30:35.090Z",
+      "stockDeductedOnServer": true
+    },
+    "res-1795958435117-e7464c": {
+      "id": "res-1795958435117-e7464c",
+      "reservationReference": "RES-YAS26-57492",
+      "customerId": "uid-auth-user-99",
+      "customerEmail": "fan@mastrotickets.co",
+      "eventId": "gp-abudhabi-2026",
+      "items": [
+        {
+          "id": "ci-1795958435117-tkt-yas-main-verify-1795958435019",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "abudhabi gp",
+          "circuit": "yas marina circuit",
+          "dates": "3-Day Package",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 2
+        }
+      ],
+      "total": 1021,
+      "currency": "USD",
+      "status": "released",
+      "createdAt": "2026-11-29T13:20:35.117Z",
+      "expiresAt": "2026-11-29T13:30:35.117Z",
+      "stockDeductedOnServer": false
+    },
+    "res-1795958435132-8a9a1f": {
+      "id": "res-1795958435132-8a9a1f",
+      "reservationReference": "RES-YAS26-31426",
+      "customerId": "guest",
+      "customerEmail": "retry@mastrotickets.co",
+      "eventId": "gp-abudhabi-2026",
+      "items": [
+        {
+          "id": "ci-1795958435132-tkt-yas-main-verify-1795958435019",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "Formula 1 Grand Prix",
+          "circuit": "Yas Marina Circuit",
+          "dates": "3-Day Package",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 1
+        }
+      ],
+      "total": 567,
+      "currency": "USD",
+      "status": "active",
+      "createdAt": "2026-11-29T13:20:35.132Z",
+      "expiresAt": "2026-11-29T13:30:35.132Z",
+      "stockDeductedOnServer": true
+    }
+  },
+  "orders": {
+    "ord-1795958435090-d0ab": {
+      "id": "ord-1795958435090-d0ab",
+      "orderNumber": "MST-2026-96541",
+      "customerId": "guest",
+      "customerName": "Muhammed adil t",
+      "customerEmail": "adilthengilan123@gmail.com",
+      "customerPhone": "+971500000000",
+      "customerCountry": "UAE",
+      "billingAddress": {
+        "street": "",
+        "city": "",
+        "postalCode": "",
+        "country": "UAE"
+      },
+      "attendees": [
+        {
+          "fullName": "Muhammed adil t",
+          "email": "adilthengilan123@gmail.com",
+          "ticketId": "tkt-yas-main-verify-1795958435019"
+        }
+      ],
+      "items": [
+        {
+          "id": "ci-1",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "abudhabi gp",
+          "circuit": "yas marina circuit",
+          "dates": "Dec 4-6, 2026",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 1
+        }
+      ],
+      "subtotal": 567,
+      "serviceFee": 0,
+      "tax": 0,
+      "discount": 0,
+      "total": 567,
+      "currency": "USD",
+      "status": "pending_payment",
+      "paymentMethod": "Stripe Hosted Checkout",
+      "reservationId": "res-1795958435090-56dc7e",
+      "reservationReference": "RES-YAS26-79169",
+      "createdAt": "2026-11-29T13:20:35.089Z",
+      "updatedAt": "2026-11-29T13:20:35.089Z",
+      "isGuestOrder": true,
+      "tickets": [],
+      "stripeSessionId": "cs_test_fdd9cb5d60cbcccab58f12d1366bd599",
+      "paymentId": "cs_test_fdd9cb5d60cbcccab58f12d1366bd599"
+    },
+    "ord-1795958435117-4300": {
+      "id": "ord-1795958435117-4300",
+      "orderNumber": "MST-2026-26556",
+      "customerId": "uid-auth-user-99",
+      "customerName": "Authenticated Fan",
+      "customerEmail": "fan@mastrotickets.co",
+      "customerPhone": "",
+      "customerCountry": "Hungary",
+      "billingAddress": {
+        "street": "",
+        "city": "",
+        "postalCode": "",
+        "country": "Hungary"
+      },
+      "attendees": [
+        {
+          "fullName": "Authenticated Fan",
+          "email": "fan@mastrotickets.co",
+          "ticketId": "tkt-yas-main-verify-1795958435019"
+        }
+      ],
+      "items": [
+        {
+          "id": "ci-1795958435117-tkt-yas-main-verify-1795958435019",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "abudhabi gp",
+          "circuit": "yas marina circuit",
+          "dates": "3-Day Package",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 2
+        }
+      ],
+      "subtotal": 1134,
+      "serviceFee": 0,
+      "tax": 0,
+      "discount": 113,
+      "discountCode": "VERIFY10",
+      "total": 1021,
+      "currency": "USD",
+      "status": "cancelled",
+      "paymentMethod": "Stripe Hosted Checkout",
+      "reservationId": "res-1795958435117-e7464c",
+      "reservationReference": "RES-YAS26-57492",
+      "createdAt": "2026-11-29T13:20:35.117Z",
+      "updatedAt": "2026-11-29T13:20:35.127Z",
+      "isGuestOrder": false,
+      "tickets": [],
+      "stripeSessionId": "cs_test_8f63642f5a44b4db2f712176e85ea6c3",
+      "paymentId": "cs_test_8f63642f5a44b4db2f712176e85ea6c3",
+      "failureReason": "Customer cancelled Stripe Checkout before completing payment."
+    },
+    "ord-1795958435132-3eba": {
+      "id": "ord-1795958435132-3eba",
+      "orderNumber": "MST-2026-53428",
+      "customerId": "guest",
+      "customerName": "Retry Buyer",
+      "customerEmail": "retry@mastrotickets.co",
+      "customerPhone": "",
+      "customerCountry": "Hungary",
+      "billingAddress": {
+        "street": "",
+        "city": "",
+        "postalCode": "",
+        "country": "Hungary"
+      },
+      "attendees": [
+        {
+          "fullName": "Retry Buyer",
+          "email": "retry@mastrotickets.co",
+          "ticketId": "tkt-yas-main-verify-1795958435019"
+        }
+      ],
+      "items": [
+        {
+          "id": "ci-1795958435132-tkt-yas-main-verify-1795958435019",
+          "eventId": "gp-abudhabi-2026",
+          "eventName": "Formula 1 Grand Prix",
+          "circuit": "Yas Marina Circuit",
+          "dates": "3-Day Package",
+          "ticketTypeId": "tkt-yas-main-verify-1795958435019",
+          "ticketName": "Main Grandstand Shaded",
+          "category": "grandstand",
+          "raceDay": "3-Day Package",
+          "section": "Main Grandstand Shaded",
+          "unitPrice": 567,
+          "fee": 0,
+          "quantity": 1
+        }
+      ],
+      "subtotal": 567,
+      "serviceFee": 0,
+      "tax": 0,
+      "discount": 0,
+      "total": 567,
+      "currency": "USD",
+      "status": "pending_payment",
+      "paymentMethod": "Stripe Hosted Checkout",
+      "reservationId": "res-1795958435132-8a9a1f",
+      "reservationReference": "RES-YAS26-31426",
+      "createdAt": "2026-11-29T13:20:35.132Z",
+      "updatedAt": "2026-11-29T13:20:35.132Z",
+      "isGuestOrder": true,
+      "tickets": [],
+      "stripeSessionId": "cs_test_a69237b4420333fb8c817a7d6973bc34",
+      "paymentId": "cs_test_a69237b4420333fb8c817a7d6973bc34"
+    }
+  },
+  "processedWebhookEvents": {},
+  "checkoutIdempotency": {
+    "idem-single-1795958435083": {
+      "idempotencyKey": "idem-single-1795958435083",
+      "orderId": "ord-1795958435090-d0ab",
+      "orderNumber": "MST-2026-96541",
+      "reservationId": "res-1795958435090-56dc7e",
+      "sessionId": "cs_test_fdd9cb5d60cbcccab58f12d1366bd599",
+      "sessionUrl": "https://ais-dev-vscu64ijnxc4pbbdsvti44-236108455859.europe-west2.run.app/order-confirmed/ord-1795958435090-d0ab?session_id=cs_test_fdd9cb5d60cbcccab58f12d1366bd599",
+      "createdAt": "2026-11-29T13:20:35.089Z",
+      "expiresAt": "2026-11-29T13:30:35.090Z"
+    },
+    "idem-multi-1795958435114": {
+      "idempotencyKey": "idem-multi-1795958435114",
+      "orderId": "ord-1795958435117-4300",
+      "orderNumber": "MST-2026-26556",
+      "reservationId": "res-1795958435117-e7464c",
+      "sessionId": "cs_test_8f63642f5a44b4db2f712176e85ea6c3",
+      "sessionUrl": "https://ais-dev-vscu64ijnxc4pbbdsvti44-236108455859.europe-west2.run.app/order-confirmed/ord-1795958435117-4300?session_id=cs_test_8f63642f5a44b4db2f712176e85ea6c3",
+      "createdAt": "2026-11-29T13:20:35.117Z",
+      "expiresAt": "2026-11-29T13:30:35.117Z"
+    }
+  }
+}

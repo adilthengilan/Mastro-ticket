@@ -244,10 +244,16 @@ export interface Order {
   status: OrderStatus;
   paymentId?: string;
   stripeSessionId?: string;
+  reservationId?: string;
+  reservationReference?: string;
   paymentMethod?: string;
   cardLast4?: string;
   createdAt: string;
+  updatedAt?: string;
   confirmedAt?: string;
+  confirmationEmailSentAt?: string;
+  failureReason?: string;
+  webhookEventId?: string;
   isGuestOrder?: boolean;
   claimedAt?: string;
   claimedByUid?: string;

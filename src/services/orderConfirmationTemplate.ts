@@ -89,7 +89,7 @@ export function buildOrderConfirmationEmailBody(details: OrderConfirmationDetail
     `- You will receive an email from either the Abu Dhabi GP application or the team/venue when your tickets are available. If you don't see the email, check your spam folder for the phrase "Your Ticket Transfer".`,
     `- Once you receive the email, create or log in to your account. Remember to use the same email you provided when purchasing your order.`,
     `- Follow the instructions provided to complete the transfer.`,
-    `- Download the Abu Dhabi GP application or mobile app associated with the team/venue.`,
+    `- Download the Abu Dhabi GP application (https://play.google.com/store/apps/details?id=com.ethara.adgp&pcampaignid=web_share) or mobile app associated with the team/venue.`,
     `- Present your mobile ticket to gain entry to your event.`,
     '',
     `Your tickets will be transferred to: ${details.customerEmail}`,

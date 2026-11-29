@@ -45,8 +45,8 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
 
   // Subtotal calculations
   const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-  const serviceFees = cart.reduce((acc, item) => acc + item.fee * item.quantity, 0);
-  const tax = Math.round((subtotal + serviceFees) * 0.10); // 10% VAT
+  const serviceFees = 0;
+  const tax = 0;
 
   let discountAmount = 0;
   if (appliedDiscount) {
@@ -57,7 +57,7 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
     }
   }
 
-  const grandTotal = subtotal + serviceFees + tax - discountAmount;
+  const grandTotal = subtotal - discountAmount;
 
   // Format timer mm:ss
   const formatTimer = (seconds: number) => {
@@ -354,16 +354,6 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                 <div className="flex justify-between">
                   <span>Tickets Subtotal:</span>
                   <span className="font-mono text-[#111827] font-semibold tabular-nums">{formatPrice(subtotal)}</span>
-                </div>
-
-                <div className="flex justify-between">
-                  <span>Service & Handling Fee:</span>
-                  <span className="font-mono text-[#111827] font-semibold tabular-nums">{formatPrice(serviceFees)}</span>
-                </div>
-
-                <div className="flex justify-between">
-                  <span>Applicable VAT / Tax (10%):</span>
-                  <span className="font-mono text-[#111827] font-semibold tabular-nums">{formatPrice(tax)}</span>
                 </div>
 
                 {appliedDiscount && (

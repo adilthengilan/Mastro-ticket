@@ -228,7 +228,50 @@ interface StoreContextType {
     cardLast4?: string;
     idempotencyKey?: string;
   }) => Promise<Order>;
-  
+  initiateStripeCheckoutSession: (checkoutData: {
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    customerCountry: string;
+    billingAddress: {
+      street: string;
+      city: string;
+      postalCode: string;
+      country: string;
+    };
+    attendees: { fullName: string; email: string; ticketId: string }[];
+    idempotencyKey?: string;
+  }) => Promise<{
+    success: boolean;
+    sessionId?: string;
+    sessionUrl?: string;
+    order?: Order;
+    code?: string;
+    message?: string;
+  }>;
+  verifyStripeCheckoutSession: (params: {
+    orderId?: string;
+    sessionId?: string;
+  }) => Promise<{
+    success: boolean;
+    verified: boolean;
+    status?: Order['status'];
+    paymentStatus?: string;
+    order?: Order;
+    message?: string;
+  }>;
+  cancelStripeCheckoutSession: (params: {
+    orderId?: string;
+    reservationId?: string;
+  }) => Promise<{ success: boolean; message: string }>;
+  reconcileStripeOrders: () => Promise<{
+    success: boolean;
+    checkedCount: number;
+    reconciledPaid: number;
+    reconciledExpired: number;
+    message: string;
+  }>;
+
   // Public Verification (Strictly PII redacted)
   verifyTicketPublicly: (ticketNumber: string) => PublicTicketVerification;
 
@@ -1070,6 +1113,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STORAGE_KEYS.DISCOUNTS, JSON.stringify(discounts));
   }, [discounts]);
 
+  // Keep server-side authoritative catalog synced whenever tickets or discounts change
+  useEffect(() => {
+    if (tickets.length === 0 && discounts.length === 0) return;
+    const timer = setTimeout(() => {
+      fetch('/api/catalog/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tickets, discounts }),
+      }).catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [tickets, discounts]);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.EMAIL_JOBS, JSON.stringify(emailJobs));
   }, [emailJobs]);
@@ -1401,8 +1457,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
     const subtotal = targetItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-    const serviceFee = targetItems.reduce((acc, i) => acc + i.fee * i.quantity, 0);
-    const total = subtotal + serviceFee;
+    const serviceFee = 0;
+    const total = subtotal;
 
     const newRes: BookingReservation = {
       id: resId,
@@ -1513,7 +1569,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const reservationReference = `RES-${code}26-${Math.floor(10000 + Math.random() * 90000)}`;
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       const subtotal = targetItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-      const serviceFee = targetItems.reduce((acc, i) => acc + i.fee * i.quantity, 0);
+      const serviceFee = 0;
 
       const newResDoc: BookingReservation = {
         id: resId,
@@ -1522,7 +1578,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         customerEmail: currentUser.email || '',
         eventId,
         items: [...targetItems],
-        total: subtotal + serviceFee,
+        total: subtotal,
         currency,
         status: 'active',
         createdAt: new Date().toISOString(),
@@ -1871,8 +1927,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-    const serviceFee = cart.reduce((acc, item) => acc + item.fee * item.quantity, 0);
-    const tax = Math.round((subtotal + serviceFee) * 0.10);
+    const serviceFee = 0;
+    const tax = 0;
 
     let discount = 0;
     if (appliedDiscount) {
@@ -1882,7 +1938,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         discount = appliedDiscount.discountAmount;
       }
     }
-    const total = subtotal + serviceFee + tax - discount;
+    const total = subtotal - discount;
     const orderNumber = `MST-2026-${Math.floor(10000 + Math.random() * 90000)}`;
     const orderId = `ord-${Date.now()}`;
 
@@ -2109,6 +2165,340 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCart([]);
     setAppliedDiscount(null);
     return newOrder;
+  };
+
+  // Authoritative Stripe-Hosted Checkout Session Creation (Phases 2, 3, 4, 7)
+  const initiateStripeCheckoutSession = async (checkoutData: {
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    customerCountry: string;
+    billingAddress: {
+      street: string;
+      city: string;
+      postalCode: string;
+      country: string;
+    };
+    attendees: { fullName: string; email: string; ticketId: string }[];
+    idempotencyKey?: string;
+  }): Promise<{
+    success: boolean;
+    sessionId?: string;
+    sessionUrl?: string;
+    order?: Order;
+    code?: string;
+    message?: string;
+  }> => {
+    cleanupExpiredReservations();
+
+    if (cart.length === 0) {
+      return {
+        success: false,
+        code: 'EMPTY_CART',
+        message: 'Cart is empty. Please select your Formula 1 passes before checking out.',
+      };
+    }
+
+    const isGuestPurchase = !isAuthenticated;
+    const customerId = isGuestPurchase ? 'guest' : firebaseUid || currentUser.uid;
+    const hasActiveValidHold = Boolean(
+      activeReservation &&
+        new Date(activeReservation.expiresAt).getTime() > Date.now() &&
+        itemsMatchQuantities(activeReservation.items, cart)
+    );
+
+    try {
+      const response = await fetch('/api/stripe/create-checkout-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cart,
+          customer: {
+            customerId,
+            customerName: checkoutData.customerName,
+            customerEmail: checkoutData.customerEmail,
+            customerPhone: checkoutData.customerPhone,
+            customerCountry: checkoutData.customerCountry,
+            billingAddress: checkoutData.billingAddress,
+            attendees: checkoutData.attendees,
+            isGuestOrder: isGuestPurchase,
+          },
+          discountCode: appliedDiscount?.code,
+          reservationId: hasActiveValidHold ? activeReservation?.reservationId : undefined,
+          reservationReference: hasActiveValidHold ? activeReservation?.reservationReference : undefined,
+          clientStockAlreadyDeducted: hasActiveValidHold,
+          idempotencyKey: checkoutData.idempotencyKey,
+          catalogSnapshot: {
+            tickets,
+            discounts,
+          },
+        }),
+      });
+
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.success) {
+        if (payload?.code === 'INSUFFICIENT_INVENTORY') {
+          await refreshLiveInventory();
+        }
+        return {
+          success: false,
+          code: payload?.code || 'CHECKOUT_SESSION_FAILED',
+          message:
+            payload?.message ||
+            'Unable to start Stripe Checkout Session. Please verify your details and try again.',
+        };
+      }
+
+      const pendingOrder = payload.order as Order;
+      const serverRes = payload.reservation as BookingReservation | null;
+
+      if (pendingOrder) {
+        setOrders((prev) => [pendingOrder, ...prev.filter((o) => o.id !== pendingOrder.id)]);
+        persistFireAndForget(saveOrderDoc(pendingOrder), `pendingOrder:${pendingOrder.id}`);
+
+        if (isGuestPurchase) {
+          const ref: GuestOrderRef = {
+            orderId: pendingOrder.id,
+            orderNumber: pendingOrder.orderNumber,
+            eventName: cart[0]?.eventName || 'Formula 1 Grand Prix',
+            createdAt: pendingOrder.createdAt,
+          };
+          setGuestOrderRefs((prev) => [ref, ...prev.filter((r) => r.orderId !== pendingOrder.id)].slice(0, 10));
+        }
+      }
+
+      if (serverRes) {
+        setReservations((prev) => [serverRes, ...prev.filter((r) => r.id !== serverRes.id)]);
+        setActiveReservation({
+          reservationId: serverRes.id,
+          reservationReference: serverRes.reservationReference,
+          eventId: serverRes.eventId,
+          expiresAt: serverRes.expiresAt,
+          items: [...cart],
+          source: activeReservation?.source || 'local',
+          stockDeductedLocally: true,
+        });
+      }
+
+      addAuditLog(
+        'STRIPE_CHECKOUT_INITIATED',
+        pendingOrder?.orderNumber || payload.sessionId,
+        `Created Stripe Checkout Session (${payload.sessionId}) for ${checkoutData.customerEmail} (${formatPrice(pendingOrder?.total || 0)}). Order status: pending_payment.`
+      );
+
+      return {
+        success: true,
+        sessionId: payload.sessionId,
+        sessionUrl: payload.sessionUrl,
+        order: pendingOrder,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        code: 'NETWORK_ERROR',
+        message: err?.message || 'Network error while connecting to Stripe Checkout server.',
+      };
+    }
+  };
+
+  // Authoritative Server-Backed Payment & Session Verification (Phase 7)
+  const verifyStripeCheckoutSession = async (params: {
+    orderId?: string;
+    sessionId?: string;
+  }): Promise<{
+    success: boolean;
+    verified: boolean;
+    status?: Order['status'];
+    paymentStatus?: string;
+    order?: Order;
+    message?: string;
+  }> => {
+    const query = new URLSearchParams();
+    if (params.orderId) query.set('order_id', params.orderId);
+    if (params.sessionId) query.set('session_id', params.sessionId);
+
+    try {
+      const response = await fetch(`/api/stripe/verify-session?${query.toString()}`);
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.order) {
+        const localFallback = orders.find(
+          (o) =>
+            (params.orderId && (o.id === params.orderId || o.orderNumber === params.orderId)) ||
+            (params.sessionId && o.stripeSessionId === params.sessionId)
+        );
+        if (localFallback) {
+          const isPaid = localFallback.status === 'confirmed' || localFallback.status === 'paid';
+          return {
+            success: true,
+            verified: isPaid,
+            status: localFallback.status,
+            paymentStatus: isPaid ? 'paid' : localFallback.status,
+            order: localFallback,
+          };
+        }
+        return {
+          success: false,
+          verified: false,
+          message: payload?.message || 'Unable to verify order payment status.',
+        };
+      }
+
+      const verifiedOrder = payload.order as Order;
+      const isConfirmed = verifiedOrder.status === 'confirmed' || verifiedOrder.status === 'paid';
+
+      setOrders((prev) => [verifiedOrder, ...prev.filter((o) => o.id !== verifiedOrder.id)]);
+      persistFireAndForget(saveOrderDoc(verifiedOrder), `verifiedOrder:${verifiedOrder.id}`);
+
+      if (isConfirmed) {
+        // Finalize local reservation & clear cart only once payment is verified
+        if (activeReservation) {
+          setActiveReservation(null);
+        }
+        if (verifiedOrder.reservationId) {
+          setReservations((prev) =>
+            prev.map((r) =>
+              r.id === verifiedOrder.reservationId ? { ...r, status: 'confirmed' as const } : r
+            )
+          );
+        }
+        if (cart.length > 0) {
+          setCart([]);
+          setAppliedDiscount(null);
+        }
+
+        // Record email job & audit log in UI state idempotently
+        setEmailJobs((prev) => {
+          if (prev.some((j) => j.orderId === verifiedOrder.id && j.template === 'order_confirmation')) {
+            return prev;
+          }
+          const details = extractOrderConfirmationDetails(verifiedOrder, formatPrice);
+          const subject = buildOrderConfirmationSubject(verifiedOrder.orderNumber);
+          const bodyText = buildOrderConfirmationEmailBody(details);
+          const newJob: EmailJob = {
+            id: `emj-${verifiedOrder.id}`,
+            orderId: verifiedOrder.id,
+            recipientEmail: verifiedOrder.customerEmail,
+            recipientName: verifiedOrder.customerName,
+            template: 'order_confirmation',
+            subject,
+            bodyText,
+            status: 'delivered',
+            sentAt: verifiedOrder.confirmationEmailSentAt || new Date().toISOString(),
+            retryCount: 0,
+          };
+          persistFireAndForget(saveEmailJobDoc(newJob), `orderConfirmEmail:${verifiedOrder.id}`);
+          return [newJob, ...prev];
+        });
+      }
+
+      return {
+        success: true,
+        verified: isConfirmed,
+        status: verifiedOrder.status,
+        paymentStatus: payload.paymentStatus,
+        order: verifiedOrder,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        verified: false,
+        message: err?.message || 'Network error while verifying payment status.',
+      };
+    }
+  };
+
+  // Cancel pending Stripe Checkout Session & release reserved inventory
+  const cancelStripeCheckoutSession = async (params: {
+    orderId?: string;
+    reservationId?: string;
+  }): Promise<{ success: boolean; message: string }> => {
+    try {
+      await fetch('/api/stripe/cancel-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    } catch {
+      // continue with local cleanup
+    }
+
+    if (params.orderId) {
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id === params.orderId && o.status === 'pending_payment') {
+            const cancelled: Order = {
+              ...o,
+              status: 'cancelled',
+              updatedAt: new Date().toISOString(),
+              failureReason: 'Checkout cancelled by customer.',
+            };
+            persistFireAndForget(saveOrderDoc(cancelled), `cancelOrder:${o.id}`);
+            return cancelled;
+          }
+          return o;
+        })
+      );
+    }
+
+    await releaseActiveReservation('checkout_cancelled');
+    return {
+      success: true,
+      message: 'Checkout was cancelled and your reserved tickets have been released.',
+    };
+  };
+
+  // Reconcile server-tracked Stripe orders & webhooks into Admin Dashboard
+  const reconcileStripeOrders = async (): Promise<{
+    success: boolean;
+    checkedCount: number;
+    reconciledPaid: number;
+    reconciledExpired: number;
+    message: string;
+  }> => {
+    try {
+      const response = await fetch('/api/admin/stripe/reconcile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.ok && payload?.success && Array.isArray(payload.orders)) {
+        const serverOrders = payload.orders as Order[];
+        setOrders((prev) => {
+          const map = new Map<string, Order>();
+          prev.forEach((o) => map.set(o.id, o));
+          serverOrders.forEach((so) => map.set(so.id, so));
+          const merged = Array.from(map.values()).sort((a, b) =>
+            (b.createdAt || '').localeCompare(a.createdAt || '')
+          );
+          writeStoredList(STORAGE_KEYS.ORDERS, merged);
+          return merged;
+        });
+        return {
+          success: true,
+          checkedCount: payload.checkedCount || 0,
+          reconciledPaid: payload.reconciledPaid || 0,
+          reconciledExpired: payload.reconciledExpired || 0,
+          message: payload.message || 'Stripe reconciliation complete.',
+        };
+      }
+      return {
+        success: false,
+        checkedCount: 0,
+        reconciledPaid: 0,
+        reconciledExpired: 0,
+        message: payload?.message || 'Unable to reconcile orders with Stripe server.',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        checkedCount: 0,
+        reconciledPaid: 0,
+        reconciledExpired: 0,
+        message: err?.message || 'Network error during Stripe reconciliation.',
+      };
+    }
   };
 
   const normalizeTicketPayload = (
@@ -2599,6 +2989,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     setOrders((prev) => prev.map((o) => (o.id === orderId ? refundedOrder : o)));
     persistFireAndForget(saveOrderDoc(refundedOrder), `refundOrder:${orderId}`);
+    fetch('/api/admin/stripe/refund', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, reason }),
+    }).catch(() => {});
 
     // Restore inventory & write to ledger
     const newMutations: InventoryMutation[] = [];
@@ -3183,6 +3578,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         cancelReservation,
         cleanupExpiredReservations,
         createOrder,
+        initiateStripeCheckoutSession,
+        verifyStripeCheckoutSession,
+        cancelStripeCheckoutSession,
+        reconcileStripeOrders,
         verifyTicketPublicly,
         voidTicket,
         reissueTicket,

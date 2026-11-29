@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../services/store';
 import { extractOrderConfirmationDetails } from '../services/orderConfirmationTemplate';
+import { Order } from '../types';
 import {
   CheckCircle2,
   Printer,
@@ -10,7 +11,9 @@ import {
   ShieldCheck,
   ArrowRight,
   Smartphone,
-  Clock
+  Clock,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 
 interface OrderConfirmationPageProps {
@@ -19,22 +22,140 @@ interface OrderConfirmationPageProps {
 }
 
 export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ orderId, navigate }) => {
-  const { getAccessibleCustomerOrders, formatPrice, isAuthenticated } = useStore();
+  const {
+    getAccessibleCustomerOrders,
+    orders,
+    formatPrice,
+    isAuthenticated,
+    verifyStripeCheckoutSession,
+  } = useStore();
+
+  const [isVerifying, setIsVerifying] = useState<boolean>(true);
+  const [verifiedOrderFromServer, setVerifiedOrderFromServer] = useState<Order | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+
+  const runVerification = async () => {
+    setIsVerifying(true);
+    setVerificationError(null);
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id') || undefined;
+
+    const result = await verifyStripeCheckoutSession({
+      orderId: orderId || undefined,
+      sessionId,
+    });
+
+    if (result.order) {
+      setVerifiedOrderFromServer(result.order);
+    } else if (!result.success && result.message) {
+      setVerificationError(result.message);
+    }
+    setIsVerifying(false);
+  };
+
+  useEffect(() => {
+    void runVerification();
+  }, [orderId]);
 
   const accessibleOrders = getAccessibleCustomerOrders();
-  const order = orderId
-    ? accessibleOrders.find((o) => o.id === orderId || o.orderNumber === orderId)
+  const localMatch = orderId
+    ? accessibleOrders.find((o) => o.id === orderId || o.orderNumber === orderId) ||
+      orders.find((o) => o.id === orderId || o.orderNumber === orderId)
     : accessibleOrders[0];
+
+  const order = verifiedOrderFromServer || localMatch;
+
+  if (isVerifying && (!order || order.status === 'pending_payment')) {
+    return (
+      <div className="bg-[#FFFFFF] min-h-[60vh] flex flex-col items-center justify-center text-[#111827] font-sans px-4">
+        <div className="w-8 h-8 border-2 border-[#123B67] border-t-transparent rounded-full animate-spin mb-3" />
+        <h2 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase">
+          Verifying Payment with Stripe Gateway...
+        </h2>
+        <p className="text-xs text-[#64748B] mt-1">
+          Confirming your transaction and generating official 2D barcode ticket passes.
+        </p>
+      </div>
+    );
+  }
 
   if (!order) {
     return (
       <div className="bg-[#FFFFFF] min-h-[60vh] flex items-center justify-center text-[#111827] font-sans">
         <p className="text-sm text-[#64748B]">
-          Order not found.{' '}
+          {verificationError || 'Order not found.'}{' '}
           <button onClick={() => navigate('/')} className="text-[#123B67] underline ml-1 cursor-pointer">
             Return to Home
           </button>
         </p>
+      </div>
+    );
+  }
+
+  // Phase 7: Never assume payment succeeded merely because the customer visited the success URL
+  const isPaymentConfirmed = order.status === 'confirmed' || order.status === 'paid';
+
+  if (!isPaymentConfirmed) {
+    const isPending = order.status === 'pending_payment';
+    const isFailed = order.status === 'payment_failed';
+    const isExpired = order.status === 'expired';
+    const isCancelled = order.status === 'cancelled';
+
+    return (
+      <div className="bg-[#FFFFFF] min-h-[70vh] py-12 px-4 text-[#111827] font-sans">
+        <div className="max-w-xl mx-auto bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8 text-center shadow-xs">
+          <div
+            className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 border ${
+              isPending
+                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                : 'bg-red-50 text-red-600 border-red-200'
+            }`}
+          >
+            {isPending ? <Clock className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
+          </div>
+
+          <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#64748B] mb-1">
+            Order Reference: {order.orderNumber} · Status: {order.status.replace('_', ' ')}
+          </div>
+
+          <h1 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-tight">
+            {isPending
+              ? 'Payment Confirmation Pending'
+              : isFailed
+                ? 'Payment Authorization Failed'
+                : isExpired
+                  ? 'Checkout Session Expired'
+                  : isCancelled
+                    ? 'Checkout Session Cancelled'
+                    : `Order Status: ${order.status}`}
+          </h1>
+
+          <p className="text-xs sm:text-sm text-[#64748B] mt-2 leading-relaxed">
+            {isPending
+              ? 'Your order has been created, and we are awaiting final payment confirmation from Stripe. If you have completed payment, click below to refresh your payment status.'
+              : order.failureReason ||
+                'Your Stripe payment has not been completed, and any held ticket inventory has been released.'}
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
+            <button
+              type="button"
+              onClick={() => void runVerification()}
+              disabled={isVerifying}
+              className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
+              <span>Re-check Payment Status</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/checkout')}
+              className="px-4 py-2 bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#E2E8F0] text-[#0B1F3A] text-xs font-semibold uppercase tracking-wider rounded cursor-pointer"
+            >
+              Return to Checkout
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -120,7 +241,16 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
                   <strong className="text-[#111827]">same email address</strong> used on MastroTickets (in the country of the event).
                 </li>
                 <li>
-                  Follow the transfer link, download the official mobile app, and present your mobile ticket at entry.
+                  Follow the transfer link, download the official{' '}
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.ethara.adgp&pcampaignid=web_share"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#123B67] underline font-medium hover:text-[#0B1F3A]"
+                  >
+                    Abu Dhabi GP App (Google Play)
+                  </a>
+                  , and present your mobile ticket at entry.
                 </li>
               </ol>
             </div>

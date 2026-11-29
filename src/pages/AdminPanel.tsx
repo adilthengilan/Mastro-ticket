@@ -105,9 +105,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     sendCustomEmail,
     refundOrder,
     resendConfirmationEmail,
+    reconcileStripeOrders,
     createDiscountCode,
     toggleDiscountActive
   } = useStore();
+  const [isReconcilingStripe, setIsReconcilingStripe] = useState(false);
 
   // Authentication State (held strictly in memory — never in localStorage)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
@@ -807,9 +809,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
     if (orderStatusFilter !== 'all') {
-      if (orderStatusFilter === 'confirmed' && o.status !== 'confirmed') return false;
+      if (orderStatusFilter === 'confirmed' && o.status !== 'confirmed' && o.status !== 'paid') return false;
       if (orderStatusFilter === 'refunded' && o.status !== 'refunded') return false;
       if (orderStatusFilter === 'pending_payment' && o.status !== 'pending_payment') return false;
+      if (orderStatusFilter === 'payment_failed' && o.status !== 'payment_failed') return false;
+      if (orderStatusFilter === 'cancelled' && o.status !== 'cancelled') return false;
       if (orderStatusFilter === 'issuance_pending' && o.tickets.length > 0) return false;
       if (orderStatusFilter === 'email_failed') {
         const hasFailedEmail = emailJobs.some((j) => j.orderId === o.id && j.status === 'failed');
@@ -822,7 +826,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     return (
       o.orderNumber.toLowerCase().includes(q) ||
       o.customerName.toLowerCase().includes(q) ||
-      o.customerEmail.toLowerCase().includes(q)
+      o.customerEmail.toLowerCase().includes(q) ||
+      (o.paymentId || '').toLowerCase().includes(q) ||
+      (o.stripeSessionId || '').toLowerCase().includes(q)
     );
   });
 
@@ -1774,19 +1780,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     Customer Orders & Transactions ({filteredOrders.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Live Stripe authorizations, tax invoices, and automated 2D barcode pass delivery.
+                    Live Stripe Checkout sessions, webhook reconciliation, and automated 2D barcode pass delivery.
                   </p>
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Search order number or email..."
-                    value={orderSearch}
-                    onChange={(e) => setOrderSearch(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none w-64"
-                  />
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isReconcilingStripe}
+                    onClick={async () => {
+                      setIsReconcilingStripe(true);
+                      const res = await reconcileStripeOrders();
+                      setIsReconcilingStripe(false);
+                      showToast(res.message);
+                    }}
+                    className="px-3 py-1.5 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isReconcilingStripe ? 'animate-spin' : ''}`} />
+                    <span>Reconcile Stripe</span>
+                  </button>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Search order #, email, or Stripe ID..."
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      className="pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none w-64"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1794,9 +1817,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <div className="flex flex-wrap items-center gap-2">
                 {[
                   { id: 'all', label: 'All Orders', count: orders.length },
-                  { id: 'confirmed', label: 'Confirmed & Paid', count: orders.filter((o) => o.status === 'confirmed').length },
-                  { id: 'refunded', label: 'Refunded', count: orders.filter((o) => o.status === 'refunded').length },
+                  { id: 'confirmed', label: 'Confirmed & Paid', count: orders.filter((o) => o.status === 'confirmed' || o.status === 'paid').length },
                   { id: 'pending_payment', label: 'Pending Payment', count: orders.filter((o) => o.status === 'pending_payment').length },
+                  { id: 'payment_failed', label: 'Payment Failed', count: orders.filter((o) => o.status === 'payment_failed').length },
+                  { id: 'expired', label: 'Expired', count: orders.filter((o) => o.status === 'expired').length },
+                  { id: 'cancelled', label: 'Cancelled', count: orders.filter((o) => o.status === 'cancelled').length },
+                  { id: 'refunded', label: 'Refunded', count: orders.filter((o) => o.status === 'refunded').length },
                   { id: 'email_failed', label: 'Email Issue', count: emailJobs.filter((j) => j.status === 'failed').length }
                 ].map((chip) => (
                   <button
@@ -1826,7 +1852,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       <th className="p-3.5">Order #</th>
                       <th className="p-3.5">Customer</th>
                       <th className="p-3.5">Items</th>
-                      <th className="p-3.5">Total & Payment</th>
+                      <th className="p-3.5">Total & Stripe Ref</th>
                       <th className="p-3.5">Status</th>
                       <th className="p-3.5 text-right">Actions</th>
                     </tr>
@@ -1851,11 +1877,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                         </td>
                         <td className="p-3.5 font-mono">
                           <div className="font-bold text-[#0B1F3A]">{formatPrice(o.total)}</div>
-                          <div className="text-[10px] text-[#64748B] font-sans capitalize">{o.paymentMethod || 'Credit Card'}</div>
+                          <div className="text-[10px] text-[#64748B] font-sans capitalize">
+                            {o.paymentMethod || 'Stripe Hosted Checkout'}
+                          </div>
+                          {(o.paymentId || o.stripeSessionId) && (
+                            <div className="text-[10px] text-[#94A3B8] truncate max-w-[160px]" title={o.paymentId || o.stripeSessionId}>
+                              {o.paymentId || o.stripeSessionId}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3.5">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            o.status === 'confirmed' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-red-50 text-red-600'
+                            o.status === 'confirmed' || o.status === 'paid'
+                              ? 'bg-[#15803D]/10 text-[#15803D]'
+                              : o.status === 'pending_payment'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-red-50 text-red-600'
                           }`}>
                             {o.status}
                           </span>
@@ -1868,14 +1905,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                             >
                               Details
                             </button>
-                            <button
-                              onClick={() => handleResendEmail(o.id)}
-                              title="Resend confirmation email"
-                              className="px-2.5 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded text-[11px] font-semibold cursor-pointer"
-                            >
-                              Email
-                            </button>
-                            {o.status !== 'refunded' && (
+                            {(o.status === 'confirmed' || o.status === 'paid') && (
+                              <button
+                                onClick={() => handleResendEmail(o.id)}
+                                title="Resend confirmation email"
+                                className="px-2.5 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded text-[11px] font-semibold cursor-pointer"
+                              >
+                                Email
+                              </button>
+                            )}
+                            {(o.status === 'confirmed' || o.status === 'paid') && (
                               <button
                                 onClick={() => handleTriggerRefund(o.id)}
                                 title="Process refund via Stripe"
@@ -3031,6 +3070,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                   />
+                  {!ticketForm.vatIncluded && ticketForm.price > 0 && (
+                    <span className="text-[11px] text-[#15803D] font-medium mt-1 block">
+                      VAT Included Price: ${ (ticketForm.price * (1 + (ticketForm.vatRate || 5) / 100)).toFixed(2) } ({ticketForm.vatRate || 5}% VAT excluded)
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[#64748B] font-bold mb-1">Fee ($)</label>
@@ -3329,6 +3373,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     onChange={(e) => setEditingTicket({ ...editingTicket, price: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                   />
+                  {!editingTicket.vatIncluded && editingTicket.price > 0 && (
+                    <span className="text-[11px] text-[#15803D] font-medium mt-1 block">
+                      VAT Included Price: ${ (editingTicket.price * (1 + (editingTicket.vatRate || 5) / 100)).toFixed(2) } ({editingTicket.vatRate || 5}% VAT excluded)
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[#64748B] font-bold mb-1">Fee ($)</label>
@@ -4053,10 +4102,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div>
                   <span className="text-[10px] uppercase font-bold text-[#64748B] block mb-1">Financial & Gateway</span>
                   <div className="font-bold text-[#15803D] font-mono text-base">{formatPrice(selectedOrderDetails.total)}</div>
-                  <div className="text-[#64748B]">Payment: {selectedOrderDetails.paymentMethod} (•••• {selectedOrderDetails.cardLast4 || '4242'})</div>
-                  <div className="font-mono text-[10px] text-[#94A3B8]">Stripe: {selectedOrderDetails.paymentId || 'ch_simulated_3391'}</div>
+                  <div className="text-[#64748B]">
+                    Payment: {selectedOrderDetails.paymentMethod || 'Stripe Hosted Checkout'}
+                    {selectedOrderDetails.cardLast4 ? ` (•••• ${selectedOrderDetails.cardLast4})` : ''}
+                  </div>
+                  {selectedOrderDetails.paymentId && (
+                    <div className="font-mono text-[10px] text-[#94A3B8] break-all">
+                      Payment ID: {selectedOrderDetails.paymentId}
+                    </div>
+                  )}
+                  {selectedOrderDetails.stripeSessionId && (
+                    <div className="font-mono text-[10px] text-[#94A3B8] break-all">
+                      Session ID: {selectedOrderDetails.stripeSessionId}
+                    </div>
+                  )}
+                  {selectedOrderDetails.failureReason && (
+                    <div className="text-[10px] text-red-600 mt-0.5">
+                      Reason: {selectedOrderDetails.failureReason}
+                    </div>
+                  )}
                   <div className="mt-1">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#15803D]/10 text-[#15803D]">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      selectedOrderDetails.status === 'confirmed' || selectedOrderDetails.status === 'paid'
+                        ? 'bg-[#15803D]/10 text-[#15803D]'
+                        : selectedOrderDetails.status === 'pending_payment'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-red-50 text-red-600'
+                    }`}>
                       {selectedOrderDetails.status}
                     </span>
                   </div>

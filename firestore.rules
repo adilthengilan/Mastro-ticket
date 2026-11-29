@@ -165,8 +165,9 @@ service cloud.firestore {
           'id', 'orderNumber', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
           'customerCountry', 'billingAddress', 'attendees', 'items', 'subtotal', 'serviceFee',
           'tax', 'discount', 'discountCode', 'total', 'currency', 'status', 'paymentId',
-          'stripeSessionId', 'paymentMethod', 'cardLast4', 'createdAt', 'confirmedAt',
-          'isGuestOrder', 'claimedAt', 'claimedByUid', 'tickets'
+          'stripeSessionId', 'reservationId', 'reservationReference', 'paymentMethod', 'cardLast4',
+          'createdAt', 'updatedAt', 'confirmedAt', 'confirmationEmailSentAt', 'failureReason',
+          'webhookEventId', 'isGuestOrder', 'claimedAt', 'claimedByUid', 'tickets'
         ]) &&
         isValidId(data.id) &&
         isNonEmptyString(data.orderNumber, 64) &&
@@ -380,11 +381,12 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (
         isAdmin() ||
-        (isSignedIn() && existing().customerId == request.auth.uid)
+        (isSignedIn() && existing().customerId == request.auth.uid) ||
+        (existing().customerId == 'guest' && existing().isGuestOrder == true)
       );
       allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
-        incoming().status == 'confirmed' && (
+        incoming().status in ['pending_payment', 'paid', 'confirmed'] && (
           isAdmin() ||
           (isSignedIn() && incoming().customerId == request.auth.uid) ||
           (incoming().customerId == 'guest' && incoming().isGuestOrder == true)
@@ -451,6 +453,19 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(logId) && isValidAuditLog(incoming());
       allow update, delete: if false;
+    }
+
+    match /stripeWebhookEvents/{eventId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(eventId) && isAdmin() &&
+        incoming().keys().hasAll(['eventId', 'type', 'processedAt']) &&
+        incoming().keys().hasOnly(['eventId', 'type', 'orderId', 'processedAt', 'status']) &&
+        isNonEmptyString(incoming().eventId, 128) &&
+        isNonEmptyString(incoming().type, 128) &&
+        isNonEmptyString(incoming().processedAt, 64) &&
+        isOptionalString(incoming(), 'orderId', 128) &&
+        isOptionalString(incoming(), 'status', 64);
+      allow delete: if isValidId(eventId) && isAdmin();
     }
   }
 }
