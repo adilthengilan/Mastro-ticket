@@ -116,6 +116,9 @@ function logNonFatalSnapshotError(
   path: string,
   onError?: (info: string) => void
 ) {
+  if (error instanceof Error && (error.name === 'AbortError' || error.message?.includes('aborted'))) {
+    return;
+  }
   const errInfo = formatFirestoreError(error, OperationType.LIST, path);
   console.warn('Firestore snapshot notice:', JSON.stringify(errInfo));
   if (onError) {
@@ -157,6 +160,9 @@ export async function fetchCollectionOnce<T>(collectionName: string): Promise<T[
       id: ((d.data() as Record<string, unknown>).id as string) || d.id,
     })) as T[];
   } catch (error) {
+    if (error instanceof Error && (error.name === 'AbortError' || error.message?.includes('aborted'))) {
+      return [];
+    }
     if (isPermissionDeniedError(error)) {
       handleFirestoreError(error, OperationType.LIST, collectionName);
     }

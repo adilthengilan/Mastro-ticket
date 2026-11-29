@@ -27,7 +27,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({ navigate, initialTab =
     isAuthenticated,
     updateUserProfile,
     formatPrice,
-    resendConfirmationEmail,
     getAccessibleCustomerOrders,
     verifyAccountEmail,
     claimGuestOrdersForCurrentUser,
@@ -89,12 +88,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({ navigate, initialTab =
       setStatusMessage(res.message);
       setTimeout(() => setStatusMessage(null), 4000);
     }
-  };
-
-  const handleResend = (orderId: string) => {
-    const res = resendConfirmationEmail(orderId);
-    setStatusMessage(res.message);
-    setTimeout(() => setStatusMessage(null), 4000);
   };
 
   const handleVerifyEmail = async () => {
@@ -483,13 +476,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({ navigate, initialTab =
                       >
                         <Download className="w-3.5 h-3.5 text-[#123B67]" />
                         <span>Download Tickets</span>
-                      </button>
-                      <button
-                        onClick={() => handleResend(ord.id)}
-                        className="text-[#123B67] hover:underline flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>Resend Email</span>
                       </button>
                     </div>
                   </div>

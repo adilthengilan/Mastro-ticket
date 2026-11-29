@@ -3,6 +3,7 @@ import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import multer from 'multer';
+import Stripe from 'stripe';
 import { createServer as createViteServer } from 'vite';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -560,6 +561,52 @@ async function startServer() {
         });
       }
     });
+  });
+
+  function getStripeClient(): Stripe | null {
+    const secretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!secretKey) return null;
+    return new Stripe(secretKey, { apiVersion: '2025-02-28.acacia' as any });
+  }
+
+  app.get('/api/stripe/status', (_req, res) => {
+    const stripe = getStripeClient();
+    res.json({ configured: Boolean(stripe) });
+  });
+
+  app.post('/api/stripe/create-payment-intent', express.json(), async (req, res) => {
+    try {
+      const { amount, currency = 'usd', metadata } = req.body;
+      const stripe = getStripeClient();
+      if (!stripe) {
+        res.status(400).json({
+          success: false,
+          message: 'Stripe is not configured on the server. Please set STRIPE_SECRET_KEY in server secrets.',
+        });
+        return;
+      }
+
+      if (!amount || typeof amount !== 'number' || amount <= 0) {
+        res.status(400).json({ success: false, message: 'Invalid payment amount.' });
+        return;
+      }
+
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount),
+        currency: currency.toLowerCase(),
+        metadata: metadata || {},
+        automatic_payment_methods: { enabled: true },
+      });
+
+      res.json({
+        success: true,
+        clientSecret: paymentIntent.client_secret,
+        paymentIntentId: paymentIntent.id,
+      });
+    } catch (err: any) {
+      console.error('Stripe payment intent creation error:', err);
+      res.status(500).json({ success: false, message: err.message || 'Failed to create Stripe payment intent.' });
+    }
   });
 
   if (!IS_PROD) {

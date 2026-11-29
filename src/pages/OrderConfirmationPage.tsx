@@ -19,8 +19,7 @@ interface OrderConfirmationPageProps {
 }
 
 export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ orderId, navigate }) => {
-  const { getAccessibleCustomerOrders, formatPrice, resendConfirmationEmail, isAuthenticated } = useStore();
-  const [resendStatus, setResendStatus] = useState<string | null>(null);
+  const { getAccessibleCustomerOrders, formatPrice, isAuthenticated } = useStore();
 
   const accessibleOrders = getAccessibleCustomerOrders();
   const order = orderId
@@ -41,12 +40,6 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
   }
 
   const details = extractOrderConfirmationDetails(order, formatPrice);
-
-  const handleResend = () => {
-    const res = resendConfirmationEmail(order.id);
-    setResendStatus(res.message);
-    setTimeout(() => setResendStatus(null), 4000);
-  };
 
   return (
     <div className="bg-[#FFFFFF] min-h-screen py-8 sm:py-12 text-[#111827]">
@@ -84,14 +77,6 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
             </button>
 
             <button
-              onClick={handleResend}
-              className="px-4 py-2 bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#E2E8F0] text-[#111827] text-xs font-semibold uppercase tracking-wider rounded transition-colors flex items-center gap-2 cursor-pointer shadow-xs"
-            >
-              <Mail className="w-4 h-4 text-[#15803D]" />
-              <span>Resend Confirmation Email</span>
-            </button>
-
-            <button
               onClick={() => navigate('/account')}
               className="px-5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded transition-colors flex items-center gap-2 cursor-pointer shadow-xs"
             >
@@ -99,10 +84,6 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
-
-          {resendStatus && (
-            <p className="mt-3 text-xs text-[#15803D] font-medium">{resendStatus}</p>
-          )}
         </div>
 
         {/* Concise Mobile Ticket Transfer + Event & Order Information Summary */}
