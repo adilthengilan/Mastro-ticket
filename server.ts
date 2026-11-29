@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import path from 'path';
 import multer from 'multer';
 import Stripe from 'stripe';
+import { Resend } from 'resend';
 import { createServer as createViteServer } from 'vite';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -606,6 +607,51 @@ async function startServer() {
     } catch (err: any) {
       console.error('Stripe payment intent creation error:', err);
       res.status(500).json({ success: false, message: err.message || 'Failed to create Stripe payment intent.' });
+    }
+  });
+
+  function getResendClient(): Resend | null {
+    const apiKey = (process.env.RESEND_API_KEY || '').trim();
+    if (!apiKey) return null;
+    return new Resend(apiKey);
+  }
+
+  app.get('/api/resend/status', (_req, res) => {
+    const resend = getResendClient();
+    res.json({ configured: Boolean(resend) });
+  });
+
+  app.post('/api/resend/send-email', express.json(), async (req, res) => {
+    try {
+      const { to, subject, html, from = 'MastroTickets <orders@mastrotickets.co>' } = req.body;
+      const resend = getResendClient();
+      if (!resend) {
+        res.status(400).json({
+          success: false,
+          message: 'Resend is not configured on the server. Please set RESEND_API_KEY in server secrets.',
+        });
+        return;
+      }
+
+      if (!to || !subject || !html) {
+        res.status(400).json({ success: false, message: 'Missing required email fields (to, subject, html).' });
+        return;
+      }
+
+      const data = await resend.emails.send({
+        from,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+      });
+
+      res.json({
+        success: true,
+        data,
+      });
+    } catch (err: any) {
+      console.error('Resend email dispatch error:', err);
+      res.status(500).json({ success: false, message: err.message || 'Failed to send email via Resend.' });
     }
   });
 
