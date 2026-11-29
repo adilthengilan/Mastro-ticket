@@ -112,11 +112,11 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
 
               <ol className="space-y-2 text-xs text-[#475569] font-sans list-decimal pl-4">
                 <li>
-                  Watch for an email from Ticketmaster or the team/venue when your tickets are ready (check spam for{' '}
+                  Watch for an email from the Abu Dhabi GP application or the team/venue when your tickets are ready (check spam for{' '}
                   <strong className="text-[#111827]">&ldquo;Your Ticket Transfer&rdquo;</strong>).
                 </li>
                 <li>
-                  Create or log in to your Ticketmaster / venue account using the{' '}
+                  Create or log in to your Abu Dhabi GP application / venue account using the{' '}
                   <strong className="text-[#111827]">same email address</strong> used on MastroTickets (in the country of the event).
                 </li>
                 <li>
