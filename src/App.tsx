@@ -137,8 +137,8 @@ export default function App() {
       return <AccountPage navigate={navigate} />;
     }
 
-    // Admin Panel routes (/admin, /admin-panel, /admin-panel/bookings, /admin-panel/tickets, etc.)
-    if (currentPath === '/admin' || currentPath.startsWith('/admin') || currentPath.startsWith('/admin-panel')) {
+    // Admin Panel routes (/secret/adminPanel)
+    if (currentPath === '/secret/adminPanel' || currentPath.startsWith('/secret/adminPanel')) {
       let initialTab: 'dashboard' | 'events' | 'tickets' | 'categories' | 'orders' | 'emails' | 'discounts' | 'audit' | 'ledger' | 'qa_runner' = 'dashboard';
       let initialOrderId: string | undefined = undefined;
 
@@ -169,7 +169,7 @@ export default function App() {
     return <HomePage navigate={navigate} />;
   };
 
-  const isAdminRoute = currentPath === '/admin' || currentPath.startsWith('/admin') || currentPath.startsWith('/admin-panel');
+  const isAdminRoute = currentPath === '/secret/adminPanel' || currentPath.startsWith('/secret/adminPanel');
   const isPrintRoute = currentPath.includes('/print') || (currentPath.startsWith('/orders/') && currentPath.endsWith('/tickets'));
 
   return (

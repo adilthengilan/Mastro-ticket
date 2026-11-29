@@ -78,13 +78,13 @@ export const RacesPage: React.FC<RacesPageProps> = ({ navigate, initialSearch = 
         {/* Page Title */}
         <div className="mb-8">
           <div className="text-xs font-bold text-[#163A63] uppercase tracking-widest mb-1">
-            HUNGARORING · BUDAPEST, HUNGARY · GRAND PRIX 2026
+            YAS MARINA CIRCUIT · ABU DHABI · GRAND PRIX & AFTER-RACE CONCERTS 2026
           </div>
           <h1 className="font-sports font-black text-3xl sm:text-5xl text-[#0B1F3A] uppercase tracking-tight">
-            Grand Prix <span className="text-[#123B67]">Race Directory</span>
+            Official <span className="text-[#123B67]">Events Directory</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#64748B] mt-2 max-w-2xl leading-relaxed">
-            Official promoter-authorized tickets, covered grandstands, and VIP hospitality passes for the Formula 1 Hungarian Grand Prix at the Hungaroring in Budapest and the world championship calendar.
+            Official promoter-authorized tickets, shaded grandstands, Yasalam After-Race Concert passes, and VIP hospitality for the Formula 1 Etihad Airways Abu Dhabi Grand Prix at Yas Marina Circuit and the world championship calendar.
           </p>
         </div>
 
@@ -172,7 +172,7 @@ export const RacesPage: React.FC<RacesPageProps> = ({ navigate, initialSearch = 
                 onChange={(e) => setOnlyFeatured(e.target.checked)}
                 className="w-4 h-4 rounded border-[#E2E8F0] bg-white text-[#123B67] accent-[#123B67]"
               />
-              <span>Only show Featured Major Races</span>
+              <span>Only show Featured Events</span>
             </label>
           </div>
         </div>
@@ -180,7 +180,7 @@ export const RacesPage: React.FC<RacesPageProps> = ({ navigate, initialSearch = 
         {/* Result Counter */}
         <div className="flex items-center justify-between mb-6 text-xs text-[#64748B]">
           <span>
-            Showing <strong className="text-[#0B1F3A] font-mono">{filteredEvents.length}</strong> Grand Prix event(s)
+            Showing <strong className="text-[#0B1F3A] font-mono">{filteredEvents.length}</strong> event(s)
           </span>
           {selectedCountry !== 'all' && (
             <span>Filtered by location: <strong className="text-[#0B1F3A]">{selectedCountry}</strong></span>
@@ -204,10 +204,10 @@ export const RacesPage: React.FC<RacesPageProps> = ({ navigate, initialSearch = 
               <Search className="w-5 h-5" />
             </div>
             <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide">
-              No Grand Prix Found
+              No Events Found
             </h3>
             <p className="text-xs text-[#64748B] mt-1 mb-5">
-              No race events match your current filter settings. Try adjusting the price slider or clearing your search.
+              No events match your current filter settings. Try adjusting the price slider or clearing your search.
             </p>
             <button
               onClick={handleResetFilters}

@@ -69,6 +69,24 @@
   }
 }
 
+@keyframes mastro-marquee-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mastro-marquee-rtl {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
 .mastro-marquee-track {
   display: flex;
   width: max-content;
@@ -80,13 +98,33 @@
   animation-duration: 38s;
 }
 
+.mastro-reviews-track-ltr {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: mastro-marquee-ltr 44s linear infinite;
+}
+
+.mastro-reviews-track-rtl {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: mastro-marquee-rtl 44s linear infinite;
+}
+
 .mastro-marquee-container:hover .mastro-marquee-track,
-.mastro-marquee-container:focus-within .mastro-marquee-track {
+.mastro-marquee-container:focus-within .mastro-marquee-track,
+.mastro-reviews-marquee-row:hover .mastro-reviews-track-ltr,
+.mastro-reviews-marquee-row:focus-within .mastro-reviews-track-ltr,
+.mastro-reviews-marquee-row:hover .mastro-reviews-track-rtl,
+.mastro-reviews-marquee-row:focus-within .mastro-reviews-track-rtl {
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mastro-marquee-track {
+  .mastro-marquee-track,
+  .mastro-reviews-track-ltr,
+  .mastro-reviews-track-rtl {
     animation: none;
   }
 }

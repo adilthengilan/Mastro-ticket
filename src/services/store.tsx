@@ -15,7 +15,8 @@ import {
   EventCategory,
   InventoryMutation,
   BookingReservation,
-  GuestOrderRef
+  GuestOrderRef,
+  DEFAULT_RACE_DAY_OPTIONS,
 } from '../types';
 import {
   onAuthStateChanged,
@@ -35,14 +36,20 @@ import {
 import {
   COLLECTIONS,
   subscribeToCollection,
+  subscribeToRaceDayOptions,
   fetchCollectionOnce,
   fetchUserProfileStatus,
   checkIsAdminDoc,
+  ensureAdminFirebaseSession,
   saveEventDoc,
   saveTicketDoc,
   saveCategoryDoc,
+  saveRaceDayOptionsDoc,
+  saveConcertDoc,
+  savePremiumPackageDoc,
   saveDiscountDoc,
   saveOrderDoc,
+  saveReservationDoc,
   saveEmailJobDoc,
   saveLedgerEntryDoc,
   saveAuditLogDoc,
@@ -59,6 +66,15 @@ import {
 } from './orderConfirmationTemplate';
 
 const ADMIN_EMAIL = 'adilthengilan123@gmail.com';
+const OPERATIONS_ADMIN_EMAIL = 'adminwebapp@mastrotickets.co';
+
+function isAuthorizedAdminEmail(email: string, emailVerified: boolean): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === OPERATIONS_ADMIN_EMAIL) return true;
+  if (emailVerified && normalized === ADMIN_EMAIL) return true;
+  return false;
+}
 
 const CURRENCY_CONFIG: Record<CurrencyCode, { symbol: string; rate: number; label: string }> = {
   USD: { symbol: '$', rate: 1, label: 'USD ($)' },
@@ -113,6 +129,9 @@ interface StoreContextType {
   isFirebaseAdmin: boolean;
   firebaseAuthEmail: string | null;
   firestoreSyncError: string | null;
+  isSyncingFirestore: boolean;
+  lastFirestoreSyncAt: string | null;
+  syncAllDataToFirestore: () => Promise<{ success: boolean; syncedCount: number; message: string }>;
   signInAdminWithGoogle: () => Promise<{ success: boolean; message: string }>;
   guestOrderRefs: GuestOrderRef[];
   lastClaimedNotice: string | null;
@@ -121,6 +140,7 @@ interface StoreContextType {
   currency: CurrencyCode;
   
   categories: EventCategory[];
+  raceDayOptions: string[];
   
   // Cart & Reservation
   cart: CartItem[];
@@ -224,6 +244,7 @@ interface StoreContextType {
   addCategory: (category: Omit<EventCategory, 'id'>) => void;
   updateCategory: (category: EventCategory) => void;
   deleteCategory: (categoryId: string) => void;
+  updateRaceDayOptions: (options: string[]) => void;
   sendCustomEmail: (data: {
     recipientEmail: string;
     recipientName: string;
@@ -242,23 +263,73 @@ interface StoreContextType {
 const StoreContext = createContext<StoreContextType | null>(null);
 
 const STORAGE_KEYS = {
-  EVENTS: 'mastrotickets_ad_events_v4',
-  TICKETS: 'mastrotickets_ad_tickets_v4',
-  CATEGORIES: 'mastrotickets_ad_categories_v4',
-  CONCERTS: 'mastrotickets_ad_concerts_v4',
-  PACKAGES: 'mastrotickets_ad_packages_v4',
-  ORDERS: 'mastrotickets_ad_orders_v4',
-  DISCOUNTS: 'mastrotickets_ad_discounts_v4',
-  EMAIL_JOBS: 'mastrotickets_ad_email_jobs_v4',
-  AUDIT_LOGS: 'mastrotickets_ad_audit_logs_v4',
-  LEDGER: 'mastrotickets_ad_ledger_v4',
-  RESERVATIONS: 'mastrotickets_ad_reservations_v4',
-  CART: 'mastrotickets_ad_cart_v4',
-  USER: 'mastrotickets_ad_user_v4',
-  CURRENCY: 'mastrotickets_ad_currency_v4',
+  EVENTS: 'mastrotickets_ad_events_v5',
+  TICKETS: 'mastrotickets_ad_tickets_v5',
+  CATEGORIES: 'mastrotickets_ad_categories_v5',
+  CONCERTS: 'mastrotickets_ad_concerts_v5',
+  PACKAGES: 'mastrotickets_ad_packages_v5',
+  ORDERS: 'mastrotickets_ad_orders_v5',
+  DISCOUNTS: 'mastrotickets_ad_discounts_v5',
+  EMAIL_JOBS: 'mastrotickets_ad_email_jobs_v5',
+  AUDIT_LOGS: 'mastrotickets_ad_audit_logs_v5',
+  LEDGER: 'mastrotickets_ad_ledger_v5',
+  RESERVATIONS: 'mastrotickets_ad_reservations_v5',
+  CART: 'mastrotickets_ad_cart_v5',
+  USER: 'mastrotickets_ad_user_v5',
+  CURRENCY: 'mastrotickets_ad_currency_v5',
   GUEST_ORDER_REFS: 'mastro_guest_order_refs_v1',
   ACTIVE_RESERVATION: 'mastro_active_reservation_v1',
+  RACE_DAY_OPTIONS: 'mastrotickets_ad_race_day_options_v1',
+  DELETED_IDS: 'mastrotickets_ad_deleted_ids_v1',
 };
+
+const DUMMY_SEED_IDS = new Set<string>([
+  'gp-abu-dhabi-2026',
+  'gp-hungary-2026',
+  'tkt-hungary-super-gold-3day',
+  't-abu-hill-sun',
+  't-abu-hill-wknd',
+  't-abu-main-sun',
+  't-abu-main-wknd',
+  't-abu-marina-wknd',
+  't-abu-north-sat',
+  't-abu-north-wknd',
+  't-abu-south-wknd',
+  't-abu-suite-north',
+  't-abu-west-wknd',
+  'cat-general-admission',
+  'cat-grandstand',
+  'cat-paddock-club',
+  'cat-vip-hospitality',
+  'conc-yasalam-friday-2026',
+  'conc-yasalam-saturday-2026',
+  'conc-yasalam-sunday-2026',
+  'pkg-yas-marina-views-suite-2026',
+  'pkg-yas-paddock-club-2026',
+  'disc-abu-dhabi-main',
+  'disc-vip-cash',
+  'disc-yas-island',
+]);
+
+if (typeof window !== 'undefined') {
+  try {
+    const legacyBases = [
+      'mastrotickets_ad_events',
+      'mastrotickets_ad_tickets',
+      'mastrotickets_ad_categories',
+      'mastrotickets_ad_concerts',
+      'mastrotickets_ad_packages',
+      'mastrotickets_ad_discounts',
+    ];
+    for (const base of legacyBases) {
+      for (const suffix of ['', '_v1', '_v2', '_v3', '_v4']) {
+        localStorage.removeItem(`${base}${suffix}`);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function formatFirebaseAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
@@ -307,25 +378,129 @@ const readStoredList = <T,>(key: string): T[] => {
     const saved = localStorage.getItem(key);
     if (!saved) return [];
     const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => {
+      const id = (item as { id?: string })?.id;
+      return !id || !DUMMY_SEED_IDS.has(id);
+    });
   } catch {
     return [];
   }
 };
 
+const writeStoredList = <T,>(key: string, items: T[]): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+const readDeletedIds = (): Set<string> => {
+  return new Set(readStoredList<string>(STORAGE_KEYS.DELETED_IDS));
+};
+
+const markIdDeletedInStorage = (id: string): Set<string> => {
+  const current = readDeletedIds();
+  current.add(id);
+  writeStoredList(STORAGE_KEYS.DELETED_IDS, Array.from(current));
+  return current;
+};
+
+const unmarkIdDeletedInStorage = (id: string): Set<string> => {
+  const current = readDeletedIds();
+  if (current.has(id)) {
+    current.delete(id);
+    writeStoredList(STORAGE_KEYS.DELETED_IDS, Array.from(current));
+  }
+  return current;
+};
+
+/**
+ * Merges remote Firestore documents with the localStorage cache so that:
+ * 1. Remote Firestore documents are always reflected.
+ * 2. Locally created/edited documents that haven't yet completed syncing to Firestore are NEVER lost.
+ * 3. Documents explicitly deleted by the admin or known dummy seed IDs are filtered out.
+ */
+function mergeFirestoreWithLocalCache<T extends { id: string }>(
+  remoteItems: T[],
+  localItems: T[],
+  deletedIds: Set<string>
+): { merged: T[]; missingInRemote: T[] } {
+  const remoteMap = new Map<string, T>();
+  for (const r of remoteItems) {
+    if (r && r.id && !deletedIds.has(r.id) && !DUMMY_SEED_IDS.has(r.id)) {
+      remoteMap.set(r.id, r);
+    }
+  }
+
+  const missingInRemote: T[] = [];
+  const mergedMap = new Map<string, T>(remoteMap);
+
+  for (const local of localItems) {
+    if (!local || !local.id || deletedIds.has(local.id) || DUMMY_SEED_IDS.has(local.id)) continue;
+    if (!remoteMap.has(local.id)) {
+      mergedMap.set(local.id, local);
+      missingInRemote.push(local);
+    }
+  }
+
+  return {
+    merged: Array.from(mergedMap.values()),
+    missingInRemote,
+  };
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [events, setEvents] = useState<GrandPrixEvent[]>(() => readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS));
-  const [tickets, setTickets] = useState<TicketType[]>(() => readStoredList<TicketType>(STORAGE_KEYS.TICKETS));
-  const [categories, setCategories] = useState<EventCategory[]>(() => readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES));
+  const deletedIdsRef = React.useRef<Set<string>>(readDeletedIds());
+
+  const [events, setEvents] = useState<GrandPrixEvent[]>(() =>
+    readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS).filter(
+      (e) => !deletedIdsRef.current.has(e.id) && !DUMMY_SEED_IDS.has(e.id)
+    )
+  );
+
+  const [tickets, setTickets] = useState<TicketType[]>(() =>
+    readStoredList<TicketType>(STORAGE_KEYS.TICKETS).filter(
+      (t) => !deletedIdsRef.current.has(t.id) && !DUMMY_SEED_IDS.has(t.id)
+    )
+  );
+
+  const [categories, setCategories] = useState<EventCategory[]>(() =>
+    readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES).filter(
+      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id)
+    )
+  );
+
+  const [raceDayOptions, setRaceDayOptions] = useState<string[]>(() => {
+    const saved = readStoredList<string>(STORAGE_KEYS.RACE_DAY_OPTIONS)
+      .map((s) => (typeof s === 'string' ? s.trim() : ''))
+      .filter(Boolean);
+    return saved.length > 0 ? Array.from(new Set(saved)) : [...DEFAULT_RACE_DAY_OPTIONS];
+  });
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
+    writeStoredList(STORAGE_KEYS.CATEGORIES, categories);
   }, [categories]);
 
-  const [concerts, setConcerts] = useState<Concert[]>(() => readStoredList<Concert>(STORAGE_KEYS.CONCERTS));
-  const [premiumPackages, setPremiumPackages] = useState<PremiumPackage[]>(() => readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES));
+  useEffect(() => {
+    writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, raceDayOptions);
+  }, [raceDayOptions]);
+
+  const [concerts, setConcerts] = useState<Concert[]>(() =>
+    readStoredList<Concert>(STORAGE_KEYS.CONCERTS).filter(
+      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id)
+    )
+  );
+  const [premiumPackages, setPremiumPackages] = useState<PremiumPackage[]>(() =>
+    readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES).filter(
+      (p) => !deletedIdsRef.current.has(p.id) && !DUMMY_SEED_IDS.has(p.id)
+    )
+  );
   const [orders, setOrders] = useState<Order[]>(() => readStoredList<Order>(STORAGE_KEYS.ORDERS));
-  const [discounts, setDiscounts] = useState<DiscountCode[]>(() => readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS));
+  const [discounts, setDiscounts] = useState<DiscountCode[]>(() =>
+    readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS).filter((d) => !deletedIdsRef.current.has(d.id))
+  );
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>(() => readStoredList<EmailJob>(STORAGE_KEYS.EMAIL_JOBS));
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => readStoredList<AuditLog>(STORAGE_KEYS.AUDIT_LOGS));
   const [inventoryLedger, setInventoryLedger] = useState<InventoryMutation[]>(() => readStoredList<InventoryMutation>(STORAGE_KEYS.LEDGER));
@@ -335,22 +510,121 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [firebaseAuthEmail, setFirebaseAuthEmail] = useState<string | null>(null);
   const [isFirebaseAdmin, setIsFirebaseAdmin] = useState<boolean>(false);
   const [firestoreSyncError, setFirestoreSyncError] = useState<string | null>(null);
+  const [isSyncingFirestore, setIsSyncingFirestore] = useState<boolean>(false);
+  const [lastFirestoreSyncAt, setLastFirestoreSyncAt] = useState<string | null>(null);
 
   const syncedUserProfileUidRef = React.useRef<string | null>(null);
+  const backfilledIdsRef = React.useRef<Set<string>>(new Set());
 
   const persistFireAndForget = (promise: Promise<unknown>, label: string) => {
-    promise.catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
-        console.warn(`Firestore rules notice (${label}): Publish firestore.rules to project mastro-tickets to enable cloud writes.`);
-        setFirestoreSyncError(
-          `Firestore write blocked (${label}): Publish firestore.rules in Firebase Console → mastro-tickets → Firestore Database → Rules.`
-        );
-      } else {
-        console.warn(`Firestore sync notice (${label}):`, msg);
-        setFirestoreSyncError(`Sync warning (${label}): Check Firebase configuration or network connection.`);
+    promise
+      .then(() => {
+        setLastFirestoreSyncAt(new Date().toISOString());
+        setFirestoreSyncError(null);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+          console.warn(`Firestore rules notice (${label}): Cached in localStorage. Publish firestore.rules to project mastro-tickets to enable cloud writes.`);
+          setFirestoreSyncError(
+            `Saved in LocalStorage Cache (${label}). To sync to Cloud Firestore, publish firestore.rules in Firebase Console → mastro-tickets → Firestore Database → Rules.`
+          );
+        } else {
+          console.warn(`Firestore sync notice (${label}):`, msg);
+          setFirestoreSyncError(`Saved in LocalStorage Cache (${label}). Cloud Firestore notice: ${msg}`);
+        }
+      });
+  };
+
+  // Explicit full-catalog + orders sync from LocalStorage Cache -> Firestore
+  const syncAllDataToFirestore = async (): Promise<{
+    success: boolean;
+    syncedCount: number;
+    message: string;
+  }> => {
+    setIsSyncingFirestore(true);
+    let syncedCount = 0;
+    try {
+      await ensureAdminFirebaseSession();
+
+      const currentEvents = readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS).filter(
+        (e) => !deletedIdsRef.current.has(e.id)
+      );
+      const currentCategories = readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES).filter(
+        (c) => !deletedIdsRef.current.has(c.id)
+      );
+      const currentTickets = readStoredList<TicketType>(STORAGE_KEYS.TICKETS).filter(
+        (t) => !deletedIdsRef.current.has(t.id)
+      );
+      const currentDiscounts = readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS).filter(
+        (d) => !deletedIdsRef.current.has(d.id)
+      );
+      const currentConcerts = readStoredList<Concert>(STORAGE_KEYS.CONCERTS).filter(
+        (c) => !deletedIdsRef.current.has(c.id)
+      );
+      const currentPackages = readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES).filter(
+        (p) => !deletedIdsRef.current.has(p.id)
+      );
+      const currentOrders = readStoredList<Order>(STORAGE_KEYS.ORDERS);
+      const currentRaceDays = readStoredList<string>(STORAGE_KEYS.RACE_DAY_OPTIONS);
+
+      for (const ev of currentEvents) {
+        await saveEventDoc(ev);
+        syncedCount++;
       }
-    });
+      for (const cat of currentCategories) {
+        await saveCategoryDoc(cat);
+        syncedCount++;
+      }
+      for (const tkt of currentTickets) {
+        await saveTicketDoc(tkt);
+        syncedCount++;
+      }
+      for (const disc of currentDiscounts) {
+        await saveDiscountDoc(disc);
+        syncedCount++;
+      }
+      for (const conc of currentConcerts) {
+        await saveConcertDoc(conc);
+        syncedCount++;
+      }
+      for (const pkg of currentPackages) {
+        await savePremiumPackageDoc(pkg);
+        syncedCount++;
+      }
+      for (const ord of currentOrders) {
+        await saveOrderDoc(ord);
+        syncedCount++;
+      }
+      if (currentRaceDays.length > 0) {
+        await saveRaceDayOptionsDoc(currentRaceDays);
+        syncedCount++;
+      }
+
+      const nowIso = new Date().toISOString();
+      setLastFirestoreSyncAt(nowIso);
+      setFirestoreSyncError(null);
+      return {
+        success: true,
+        syncedCount,
+        message: `Successfully synced ${syncedCount} record(s) from LocalStorage cache to Cloud Firestore.`,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isPerm =
+        msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied');
+      const friendly = isPerm
+        ? 'All items are safely stored in LocalStorage cache. To unlock Cloud Firestore writes, publish firestore.rules in Firebase Console (mastro-tickets → Firestore Database → Rules).'
+        : `All items are safely stored in LocalStorage cache. Firestore sync error: ${msg}`;
+      setFirestoreSyncError(friendly);
+      return {
+        success: false,
+        syncedCount,
+        message: friendly,
+      };
+    } finally {
+      setIsSyncingFirestore(false);
+    }
   };
 
   // Verify Firestore connectivity on mount
@@ -375,7 +649,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setFirebaseAuthEmail(email || null);
 
       const hasAdminRole =
-        (fbUser.emailVerified && email === ADMIN_EMAIL) ||
+        isAuthorizedAdminEmail(email, fbUser.emailVerified) ||
         (await checkIsAdminDoc(fbUser.uid));
       setIsFirebaseAdmin(hasAdminRole);
 
@@ -400,6 +674,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       setCurrentUser(syncedProfile);
 
+      if (hasAdminRole) {
+        // Automatically flush any unsynced localStorage items to Firestore when admin session activates
+        void syncAllDataToFirestore();
+      }
+
       if (permissionDenied) {
         setFirestoreSyncError(
           'Firestore profile sync blocked: Publish firestore.rules in Firebase Console → mastro-tickets → Firestore Database → Rules.'
@@ -422,37 +701,200 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsubscribe();
   }, []);
 
-  // Real-time Firestore subscriptions for public storefront catalog
+  // Real-time Firestore subscriptions for public storefront catalog (with non-destructive LocalStorage Cache Merge + Auto-Backfill)
   useEffect(() => {
     const unsubs = [
       subscribeToCollection<GrandPrixEvent>(
         COLLECTIONS.EVENTS,
-        (items) => {
-          setEvents(items);
+        (remoteItems) => {
+          remoteItems.forEach((e) => {
+            if (DUMMY_SEED_IDS.has(e.id)) {
+              void removeDocument(COLLECTIONS.EVENTS, e.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((e) => !DUMMY_SEED_IDS.has(e.id));
+          setEvents((prevLocal) => {
+            const storedLocal = readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.EVENTS, merged);
+            missingInRemote.forEach((ev) => {
+              if (!backfilledIdsRef.current.has(`ev:${ev.id}`)) {
+                backfilledIdsRef.current.add(`ev:${ev.id}`);
+                persistFireAndForget(saveEventDoc(ev), `backfillEvent:${ev.id}`);
+              }
+            });
+            return merged;
+          });
+          setLastFirestoreSyncAt(new Date().toISOString());
           setFirestoreSyncError(null);
         },
         (msg) => setFirestoreSyncError(msg)
       ),
       subscribeToCollection<TicketType>(
         COLLECTIONS.TICKETS,
-        (items) => setTickets(items),
+        (remoteItems) => {
+          remoteItems.forEach((t) => {
+            if (DUMMY_SEED_IDS.has(t.id)) {
+              void removeDocument(COLLECTIONS.TICKETS, t.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((t) => !DUMMY_SEED_IDS.has(t.id));
+          setTickets((prevLocal) => {
+            const storedLocal = readStoredList<TicketType>(STORAGE_KEYS.TICKETS);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.TICKETS, merged);
+            missingInRemote.forEach((tkt) => {
+              if (!backfilledIdsRef.current.has(`tkt:${tkt.id}`)) {
+                backfilledIdsRef.current.add(`tkt:${tkt.id}`);
+                persistFireAndForget(saveTicketDoc(tkt), `backfillTicket:${tkt.id}`);
+              }
+            });
+            return merged;
+          });
+          setLastFirestoreSyncAt(new Date().toISOString());
+        },
         (msg) => setFirestoreSyncError(msg)
       ),
       subscribeToCollection<EventCategory>(
         COLLECTIONS.CATEGORIES,
-        (items) => setCategories(items)
+        (remoteItems) => {
+          remoteItems.forEach((c) => {
+            if (DUMMY_SEED_IDS.has(c.id)) {
+              void removeDocument(COLLECTIONS.CATEGORIES, c.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((c) => !DUMMY_SEED_IDS.has(c.id));
+          setCategories((prevLocal) => {
+            const storedLocal = readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.CATEGORIES, merged);
+            missingInRemote.forEach((cat) => {
+              if (!backfilledIdsRef.current.has(`cat:${cat.id}`)) {
+                backfilledIdsRef.current.add(`cat:${cat.id}`);
+                persistFireAndForget(saveCategoryDoc(cat), `backfillCategory:${cat.id}`);
+              }
+            });
+            const fromCats = merged.flatMap((c) =>
+              Array.isArray(c.raceDayOptions)
+                ? c.raceDayOptions.map((o) => (typeof o === 'string' ? o.trim() : '')).filter(Boolean)
+                : []
+            );
+            if (fromCats.length > 0) {
+              setRaceDayOptions((prev) => {
+                const next = Array.from(new Set([...prev, ...fromCats]));
+                writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
+                return next;
+              });
+            }
+            return merged;
+          });
+        }
       ),
+      subscribeToRaceDayOptions((remoteOptions) => {
+        setRaceDayOptions((prev) => {
+          const next = Array.from(new Set([...remoteOptions, ...prev]));
+          writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
+          return next;
+        });
+      }),
       subscribeToCollection<Concert>(
         COLLECTIONS.CONCERTS,
-        (items) => setConcerts(items)
+        (remoteItems) => {
+          remoteItems.forEach((c) => {
+            if (DUMMY_SEED_IDS.has(c.id)) {
+              void removeDocument(COLLECTIONS.CONCERTS, c.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((c) => !DUMMY_SEED_IDS.has(c.id));
+          setConcerts((prevLocal) => {
+            const storedLocal = readStoredList<Concert>(STORAGE_KEYS.CONCERTS);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.CONCERTS, merged);
+            missingInRemote.forEach((conc) => {
+              if (!backfilledIdsRef.current.has(`conc:${conc.id}`)) {
+                backfilledIdsRef.current.add(`conc:${conc.id}`);
+                persistFireAndForget(saveConcertDoc(conc), `backfillConcert:${conc.id}`);
+              }
+            });
+            return merged;
+          });
+        }
       ),
       subscribeToCollection<PremiumPackage>(
         COLLECTIONS.PREMIUM_PACKAGES,
-        (items) => setPremiumPackages(items)
+        (remoteItems) => {
+          remoteItems.forEach((p) => {
+            if (DUMMY_SEED_IDS.has(p.id)) {
+              void removeDocument(COLLECTIONS.PREMIUM_PACKAGES, p.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((p) => !DUMMY_SEED_IDS.has(p.id));
+          setPremiumPackages((prevLocal) => {
+            const storedLocal = readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.PACKAGES, merged);
+            missingInRemote.forEach((pkg) => {
+              if (!backfilledIdsRef.current.has(`pkg:${pkg.id}`)) {
+                backfilledIdsRef.current.add(`pkg:${pkg.id}`);
+                persistFireAndForget(savePremiumPackageDoc(pkg), `backfillPackage:${pkg.id}`);
+              }
+            });
+            return merged;
+          });
+        }
       ),
       subscribeToCollection<DiscountCode>(
         COLLECTIONS.DISCOUNTS,
-        (items) => setDiscounts(items)
+        (remoteItems) => {
+          remoteItems.forEach((d) => {
+            if (DUMMY_SEED_IDS.has(d.id)) {
+              void removeDocument(COLLECTIONS.DISCOUNTS, d.id);
+            }
+          });
+          const cleanRemote = remoteItems.filter((d) => !DUMMY_SEED_IDS.has(d.id));
+          setDiscounts((prevLocal) => {
+            const storedLocal = readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              cleanRemote,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            writeStoredList(STORAGE_KEYS.DISCOUNTS, merged);
+            missingInRemote.forEach((disc) => {
+              if (!backfilledIdsRef.current.has(`disc:${disc.id}`)) {
+                backfilledIdsRef.current.add(`disc:${disc.id}`);
+                persistFireAndForget(saveDiscountDoc(disc), `backfillDiscount:${disc.id}`);
+              }
+            });
+            return merged;
+          });
+        }
       ),
     ];
 
@@ -469,30 +911,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (isFirebaseAdmin) {
       unsubs.push(
-        subscribeToCollection<Order>(COLLECTIONS.ORDERS, (items) => {
-          setOrders(items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')));
+        subscribeToCollection<Order>(COLLECTIONS.ORDERS, (remoteItems) => {
+          setOrders((prevLocal) => {
+            const { merged } = mergeFirestoreWithLocalCache(remoteItems, prevLocal, deletedIdsRef.current);
+            const sorted = merged.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            writeStoredList(STORAGE_KEYS.ORDERS, sorted);
+            return sorted;
+          });
         }),
-        subscribeToCollection<BookingReservation>(COLLECTIONS.RESERVATIONS, (items) => {
-          setReservations(items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')));
+        subscribeToCollection<BookingReservation>(COLLECTIONS.RESERVATIONS, (remoteItems) => {
+          setReservations((prevLocal) => {
+            const { merged } = mergeFirestoreWithLocalCache(remoteItems, prevLocal, deletedIdsRef.current);
+            const sorted = merged.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            writeStoredList(STORAGE_KEYS.RESERVATIONS, sorted);
+            return sorted;
+          });
         }),
-        subscribeToCollection<EmailJob>(COLLECTIONS.EMAIL_JOBS, (items) => {
-          setEmailJobs(items.sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || '')));
+        subscribeToCollection<EmailJob>(COLLECTIONS.EMAIL_JOBS, (remoteItems) => {
+          setEmailJobs((prevLocal) => {
+            const { merged } = mergeFirestoreWithLocalCache(remoteItems, prevLocal, deletedIdsRef.current);
+            const sorted = merged.sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''));
+            writeStoredList(STORAGE_KEYS.EMAIL_JOBS, sorted);
+            return sorted;
+          });
         }),
-        subscribeToCollection<InventoryMutation>(COLLECTIONS.INVENTORY_LEDGER, (items) => {
-          setInventoryLedger(items.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || '')));
+        subscribeToCollection<InventoryMutation>(COLLECTIONS.INVENTORY_LEDGER, (remoteItems) => {
+          setInventoryLedger((prevLocal) => {
+            const { merged } = mergeFirestoreWithLocalCache(remoteItems, prevLocal, deletedIdsRef.current);
+            const sorted = merged.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+            writeStoredList(STORAGE_KEYS.LEDGER, sorted);
+            return sorted;
+          });
         }),
-        subscribeToCollection<AuditLog>(COLLECTIONS.AUDIT_LOGS, (items) => {
-          setAuditLogs(items.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || '')));
+        subscribeToCollection<AuditLog>(COLLECTIONS.AUDIT_LOGS, (remoteItems) => {
+          setAuditLogs((prevLocal) => {
+            const { merged } = mergeFirestoreWithLocalCache(remoteItems, prevLocal, deletedIdsRef.current);
+            const sorted = merged.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+            writeStoredList(STORAGE_KEYS.AUDIT_LOGS, sorted);
+            return sorted;
+          });
         })
       );
     } else {
       unsubs.push(
         subscribeToCollection<Order>(
           COLLECTIONS.ORDERS,
-          (items) => {
+          (remoteItems) => {
             setOrders((prev) => {
-              const guestLocal = prev.filter((o) => o.customerId === 'guest' && !items.some((r) => r.id === o.id));
-              return [...items, ...guestLocal].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+              const guestLocal = prev.filter((o) => o.customerId === 'guest' && !remoteItems.some((r) => r.id === o.id));
+              const sorted = [...remoteItems, ...guestLocal].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+              writeStoredList(STORAGE_KEYS.ORDERS, sorted);
+              return sorted;
             });
           },
           undefined,
@@ -500,8 +969,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ),
         subscribeToCollection<BookingReservation>(
           COLLECTIONS.RESERVATIONS,
-          (items) => {
-            setReservations(items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')));
+          (remoteItems) => {
+            setReservations((prev) => {
+              const { merged } = mergeFirestoreWithLocalCache(remoteItems, prev, deletedIdsRef.current);
+              const sorted = merged.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+              writeStoredList(STORAGE_KEYS.RESERVATIONS, sorted);
+              return sorted;
+            });
           },
           undefined,
           { field: 'customerId', value: firebaseUid }
@@ -1622,8 +2096,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return newOrder;
   };
 
+  const normalizeTicketPayload = (
+    input: TicketType,
+    fallbackEventId: string
+  ): TicketType => {
+    const cleanPrice = Number.isFinite(Number(input.price)) ? Math.max(0, Number(input.price)) : 0;
+    const cleanFee = Number.isFinite(Number(input.fee)) ? Math.max(0, Number(input.fee)) : 0;
+    const cleanAvail = Number.isFinite(Number(input.availableQuantity))
+      ? Math.max(0, Math.floor(Number(input.availableQuantity)))
+      : 0;
+    const rawCap = Number.isFinite(Number(input.capacity))
+      ? Math.max(0, Math.floor(Number(input.capacity)))
+      : cleanAvail;
+    const cleanCap = Math.min(500000, Math.max(rawCap, cleanAvail));
+    const cleanMaxPerOrder = Number.isFinite(Number(input.maxPerOrder))
+      ? Math.min(50, Math.max(1, Math.floor(Number(input.maxPerOrder))))
+      : 8;
+    const cleanStatus: TicketType['status'] =
+      cleanAvail <= 0
+        ? 'sold_out'
+        : input.status === 'low_inventory' || input.status === 'sold_out' || input.status === 'available'
+          ? input.status
+          : cleanAvail < 30
+            ? 'low_inventory'
+            : 'available';
+
+    return {
+      id: input.id,
+      eventId: (input.eventId || fallbackEventId || 'abu-dhabi-grand-prix').trim(),
+      category: (input.category || 'grandstand').trim().slice(0, 120),
+      raceDay: (input.raceDay || '3-Day Package').trim().slice(0, 64),
+      name: (input.name || 'Grandstand Ticket Pass').trim().slice(0, 200),
+      section: (input.section || 'Main Grandstand').trim().slice(0, 200),
+      description: (input.description || '').slice(0, 3000),
+      price: cleanPrice,
+      ...(input.originalPrice !== undefined && Number.isFinite(Number(input.originalPrice))
+        ? { originalPrice: Math.max(0, Number(input.originalPrice)) }
+        : {}),
+      fee: cleanFee,
+      capacity: cleanCap,
+      availableQuantity: cleanAvail,
+      features: Array.isArray(input.features)
+        ? input.features
+            .map((f) => (typeof f === 'string' ? f.trim() : ''))
+            .filter(Boolean)
+            .slice(0, 25)
+        : [],
+      isAssignedSeating: Boolean(input.isAssignedSeating),
+      deliveryType: input.deliveryType || 'instant_eticket',
+      status: cleanStatus,
+      maxPerOrder: cleanMaxPerOrder,
+      imageUrl: (input.imageUrl || '').slice(0, 1000),
+    };
+  };
+
   const updateEvent = (updated: GrandPrixEvent) => {
-    setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+    deletedIdsRef.current = unmarkIdDeletedInStorage(updated.id);
+    setEvents((prev) => {
+      const next = prev.map((e) => (e.id === updated.id ? updated : e));
+      writeStoredList(STORAGE_KEYS.EVENTS, next);
+      return next;
+    });
     persistFireAndForget(saveEventDoc(updated), `updateEvent:${updated.id}`);
     addAuditLog('EVENT_UPDATED', updated.slug, `Updated details for ${updated.name}`);
   };
@@ -1639,7 +2172,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id,
       slug
     };
-    setEvents((prev) => [...prev, newEvent]);
+    deletedIdsRef.current = unmarkIdDeletedInStorage(id);
+    setEvents((prev) => {
+      const next = [...prev, newEvent];
+      writeStoredList(STORAGE_KEYS.EVENTS, next);
+      return next;
+    });
     persistFireAndForget(saveEventDoc(newEvent), `createEvent:${id}`);
     addAuditLog('EVENT_CREATED', slug, `Created new event listing: ${newEvent.name}`);
     return newEvent;
@@ -1648,8 +2186,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteEvent = (eventId: string) => {
     const event = events.find((e) => e.id === eventId);
     const linkedTickets = tickets.filter((t) => t.eventId === eventId);
-    setEvents((prev) => prev.filter((e) => e.id !== eventId));
-    setTickets((prev) => prev.filter((t) => t.eventId !== eventId));
+    deletedIdsRef.current = markIdDeletedInStorage(eventId);
+    linkedTickets.forEach((t) => {
+      deletedIdsRef.current = markIdDeletedInStorage(t.id);
+    });
+    setEvents((prev) => {
+      const next = prev.filter((e) => e.id !== eventId);
+      writeStoredList(STORAGE_KEYS.EVENTS, next);
+      return next;
+    });
+    setTickets((prev) => {
+      const next = prev.filter((t) => t.eventId !== eventId);
+      writeStoredList(STORAGE_KEYS.TICKETS, next);
+      return next;
+    });
     persistFireAndForget(removeDocument(COLLECTIONS.EVENTS, eventId), `deleteEvent:${eventId}`);
     linkedTickets.forEach((t) => {
       persistFireAndForget(removeDocument(COLLECTIONS.TICKETS, t.id), `deleteTicket:${t.id}`);
@@ -1658,47 +2208,153 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateTicket = (updated: TicketType) => {
-    setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-    persistFireAndForget(saveTicketDoc(updated), `updateTicket:${updated.id}`);
-    addAuditLog('TICKET_UPDATED', updated.id, `Modified ticket type: ${updated.name} (price: $${updated.price}, avail: ${updated.availableQuantity})`);
+    const fallbackEventId = events[0]?.id || 'abu-dhabi-grand-prix';
+    const normalized = normalizeTicketPayload(updated, fallbackEventId);
+    deletedIdsRef.current = unmarkIdDeletedInStorage(normalized.id);
+    setTickets((prev) => {
+      const next = prev.map((t) => (t.id === normalized.id ? normalized : t));
+      writeStoredList(STORAGE_KEYS.TICKETS, next);
+      return next;
+    });
+    persistFireAndForget(saveTicketDoc(normalized), `updateTicket:${normalized.id}`);
+    addAuditLog('TICKET_UPDATED', normalized.id, `Modified ticket type: ${normalized.name} (price: $${normalized.price}, avail: ${normalized.availableQuantity})`);
   };
 
   const createTicket = (newTicketData: Omit<TicketType, 'id'>): TicketType => {
-    const id = `tkt-custom-${Date.now()}`;
-    const newTicket: TicketType = {
-      ...newTicketData,
-      id
-    };
-    setTickets((prev) => [...prev, newTicket]);
+    const targetEventId = (newTicketData.eventId || events[0]?.id || 'abu-dhabi-grand-prix').trim();
+    const id = `tkt-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newTicket = normalizeTicketPayload(
+      {
+        ...newTicketData,
+        id,
+        eventId: targetEventId,
+      },
+      targetEventId
+    );
+
+    deletedIdsRef.current = unmarkIdDeletedInStorage(id);
+    setTickets((prev) => {
+      const next = [...prev, newTicket];
+      writeStoredList(STORAGE_KEYS.TICKETS, next);
+      return next;
+    });
+
     persistFireAndForget(saveTicketDoc(newTicket), `createTicket:${id}`);
+
     addAuditLog('TICKET_CREATED', id, `Created ticket: ${newTicket.name} (${newTicket.raceDay})`);
     return newTicket;
   };
 
   const deleteTicket = (ticketId: string) => {
     const ticket = tickets.find((t) => t.id === ticketId);
-    setTickets((prev) => prev.filter((t) => t.id !== ticketId));
+    deletedIdsRef.current = markIdDeletedInStorage(ticketId);
+    setTickets((prev) => {
+      const next = prev.filter((t) => t.id !== ticketId);
+      writeStoredList(STORAGE_KEYS.TICKETS, next);
+      return next;
+    });
     persistFireAndForget(removeDocument(COLLECTIONS.TICKETS, ticketId), `deleteTicket:${ticketId}`);
     addAuditLog('TICKET_DELETED', ticketId, `Deleted ticket: ${ticket?.name || ticketId}`);
   };
 
+  const normalizeRaceDayList = (options?: string[], fallback?: string[]): string[] => {
+    const source = Array.isArray(options) && options.length > 0 ? options : fallback || raceDayOptions;
+    const cleaned = Array.from(
+      new Set(
+        source
+          .map((opt) => (typeof opt === 'string' ? opt.trim() : ''))
+          .filter((opt) => opt.length > 0 && opt.length <= 64)
+      )
+    );
+    return cleaned.length > 0 ? cleaned : [...DEFAULT_RACE_DAY_OPTIONS];
+  };
+
+  const updateRaceDayOptions = (options: string[]) => {
+    const normalized = normalizeRaceDayList(options, DEFAULT_RACE_DAY_OPTIONS);
+    setRaceDayOptions(normalized);
+    writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, normalized);
+    persistFireAndForget(saveRaceDayOptionsDoc(normalized), 'updateRaceDayOptions');
+    addAuditLog(
+      'RACE_DAY_OPTIONS_UPDATED',
+      'raceDayOptions',
+      `Updated race day options (${normalized.length}): ${normalized.join(', ')}`
+    );
+  };
+
   const addCategory = (categoryData: Omit<EventCategory, 'id'>) => {
     const id = `cat-${Date.now()}`;
-    const newCat: EventCategory = { ...categoryData, id };
-    setCategories((prev) => [...prev, newCat]);
+    const catRaceDays = normalizeRaceDayList(categoryData.raceDayOptions, raceDayOptions);
+    const cleanSlug =
+      (categoryData.slug || categoryData.name || 'category')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/(^-|-$)+/g, '') || `cat-${Date.now()}`;
+    const newCat: EventCategory = {
+      ...categoryData,
+      id,
+      slug: cleanSlug,
+      raceDayOptions: catRaceDays,
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(id);
+    setCategories((prev) => {
+      const next = [...prev, newCat];
+      writeStoredList(STORAGE_KEYS.CATEGORIES, next);
+      return next;
+    });
+    setRaceDayOptions((prev) => {
+      const next = Array.from(new Set([...prev, ...catRaceDays]));
+      writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
+      persistFireAndForget(saveRaceDayOptionsDoc(next), 'syncRaceDayOptionsFromCategory');
+      return next;
+    });
     persistFireAndForget(saveCategoryDoc(newCat), `addCategory:${id}`);
-    addAuditLog('CATEGORY_CREATED', newCat.slug, `Created category: ${newCat.name}`);
+    addAuditLog(
+      'CATEGORY_CREATED',
+      newCat.slug,
+      `Created category: ${newCat.name} (Race Days: ${catRaceDays.join(', ')})`
+    );
   };
 
   const updateCategory = (updated: EventCategory) => {
-    setCategories((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    persistFireAndForget(saveCategoryDoc(updated), `updateCategory:${updated.id}`);
-    addAuditLog('CATEGORY_UPDATED', updated.slug, `Updated category: ${updated.name}`);
+    const catRaceDays = normalizeRaceDayList(updated.raceDayOptions, raceDayOptions);
+    const cleanSlug =
+      (updated.slug || updated.name || 'category')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/(^-|-$)+/g, '') || updated.id;
+    const normalizedCat: EventCategory = {
+      ...updated,
+      slug: cleanSlug,
+      raceDayOptions: catRaceDays,
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(normalizedCat.id);
+    setCategories((prev) => {
+      const next = prev.map((c) => (c.id === normalizedCat.id ? normalizedCat : c));
+      writeStoredList(STORAGE_KEYS.CATEGORIES, next);
+      return next;
+    });
+    setRaceDayOptions((prev) => {
+      const next = Array.from(new Set([...prev, ...catRaceDays]));
+      writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
+      persistFireAndForget(saveRaceDayOptionsDoc(next), 'syncRaceDayOptionsFromCategoryUpdate');
+      return next;
+    });
+    persistFireAndForget(saveCategoryDoc(normalizedCat), `updateCategory:${normalizedCat.id}`);
+    addAuditLog(
+      'CATEGORY_UPDATED',
+      normalizedCat.slug,
+      `Updated category: ${normalizedCat.name} (Race Days: ${catRaceDays.join(', ')})`
+    );
   };
 
   const deleteCategory = (categoryId: string) => {
     const cat = categories.find((c) => c.id === categoryId);
-    setCategories((prev) => prev.filter((c) => c.id !== categoryId));
+    deletedIdsRef.current = markIdDeletedInStorage(categoryId);
+    setCategories((prev) => {
+      const next = prev.filter((c) => c.id !== categoryId);
+      writeStoredList(STORAGE_KEYS.CATEGORIES, next);
+      return next;
+    });
     persistFireAndForget(removeDocument(COLLECTIONS.CATEGORIES, categoryId), `deleteCategory:${categoryId}`);
     addAuditLog('CATEGORY_DELETED', cat?.slug || categoryId, `Deleted category: ${cat?.name || categoryId}`);
   };
@@ -2206,7 +2862,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const resolvedEmail = (fbUser.email || cleanEmail).toLowerCase();
 
       const hasAdminRole =
-        (fbUser.emailVerified && resolvedEmail === ADMIN_EMAIL) ||
+        isAuthorizedAdminEmail(resolvedEmail, fbUser.emailVerified) ||
         (await checkIsAdminDoc(fbUser.uid));
       setIsFirebaseAdmin(hasAdminRole);
 
@@ -2270,7 +2926,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const cred = await signInWithPopup(auth, googleProvider);
       const email = (cred.user.email || '').toLowerCase();
       const hasAdmin =
-        (cred.user.emailVerified && email === ADMIN_EMAIL) ||
+        isAuthorizedAdminEmail(email, cred.user.emailVerified) ||
         (await checkIsAdminDoc(cred.user.uid));
       setIsFirebaseAdmin(hasAdmin);
       if (hasAdmin) {
@@ -2281,7 +2937,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       return {
         success: true,
-        message: `Signed in as ${email}. To grant Firestore admin write permissions, sign in as ${ADMIN_EMAIL} or add UID ${cred.user.uid} to the admins collection.`,
+        message: `Signed in as ${email}. To grant Firestore admin write permissions, sign in as ${ADMIN_EMAIL} or ${OPERATIONS_ADMIN_EMAIL}, or add UID ${cred.user.uid} to the admins collection.`,
       };
     } catch (err) {
       return {
@@ -2299,7 +2955,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const displayName = fbUser.displayName || email.split('@')[0] || 'Google Account User';
 
       const hasAdminRole =
-        (fbUser.emailVerified && email === ADMIN_EMAIL) ||
+        isAuthorizedAdminEmail(email, fbUser.emailVerified) ||
         (await checkIsAdminDoc(fbUser.uid));
       setIsFirebaseAdmin(hasAdminRole);
 
@@ -2423,6 +3079,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         events,
         tickets,
         categories,
+        raceDayOptions,
         concerts,
         premiumPackages,
         orders,
@@ -2436,6 +3093,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isFirebaseAdmin,
         firebaseAuthEmail,
         firestoreSyncError,
+        isSyncingFirestore,
+        lastFirestoreSyncAt,
+        syncAllDataToFirestore,
         signInAdminWithGoogle,
         guestOrderRefs,
         lastClaimedNotice,
@@ -2488,6 +3148,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addCategory,
         updateCategory,
         deleteCategory,
+        updateRaceDayOptions,
         sendCustomEmail,
         refundOrder,
         resendConfirmationEmail,

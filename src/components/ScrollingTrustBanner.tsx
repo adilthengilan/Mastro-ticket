@@ -37,13 +37,13 @@ const TOP_ITEMS: BannerItem[] = [
     id: 'five-star',
     label: 'Five-Star Customer Experience',
     icon: 'star',
-    externalHref: 'https://www.trustpilot.com/review/mastrotickets.co'
+    path: '/#reviews'
   },
   {
-    id: 'hungarian-gp-2026',
-    label: 'Hungarian Grand Prix 2026 · Budapest — Covered Grandstands Available',
+    id: 'abu-dhabi-gp-2026',
+    label: 'Abu Dhabi Grand Prix 2026 · Yas Marina Circuit — Shaded Grandstands Available',
     icon: 'ticket',
-    path: '/races/hungarian-grand-prix-2026'
+    path: '/races/abu-dhabi-grand-prix-2026'
   },
   {
     id: 'stripe-usd',
@@ -52,8 +52,8 @@ const TOP_ITEMS: BannerItem[] = [
     path: '/races'
   },
   {
-    id: 'budapest-concerts',
-    label: 'Hungaroring Budapest Weekend Passes & After-Race Events',
+    id: 'yasalam-concerts',
+    label: 'Yasalam After-Race Concerts · Etihad Park, Yas Island Passes & Golden Circle',
     icon: 'music',
     path: '/#concerts'
   }
@@ -68,15 +68,15 @@ const SHOWCASE_ITEMS: BannerItem[] = [
   },
   {
     id: 'sc-f1',
-    label: 'HUNGARIAN GRAND PRIX 2026 · BUDAPEST, HUNGARY',
+    label: 'ABU DHABI GRAND PRIX 2026 · YAS MARINA CIRCUIT',
     icon: 'ticket',
-    path: '/races/hungarian-grand-prix-2026'
+    path: '/races/abu-dhabi-grand-prix-2026'
   },
   {
     id: 'sc-reviews',
     label: 'TRUSTPILOT & GOOGLE VERIFIED REVIEWS',
     icon: 'star',
-    externalHref: 'https://www.trustpilot.com/review/mastrotickets.co'
+    path: '/#reviews'
   },
   {
     id: 'sc-guest',
@@ -86,7 +86,7 @@ const SHOWCASE_ITEMS: BannerItem[] = [
   },
   {
     id: 'sc-concerts',
-    label: 'HUNGARORING BUDAPEST · GRANDSTANDS & HOSPITALITY',
+    label: 'YASALAM AFTER-RACE CONCERTS · GRANDSTANDS & HOSPITALITY',
     icon: 'music',
     path: '/#concerts'
   },

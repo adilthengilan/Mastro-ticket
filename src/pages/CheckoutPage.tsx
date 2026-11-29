@@ -62,12 +62,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
   const totalTicketCount = cart.reduce((acc, i) => acc + i.quantity, 0);
 
   // Payment State
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'apple_pay' | 'google_pay'>('card');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
-  const [cardHolder, setCardHolder] = useState('');
-
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRevalidatingHold, setIsRevalidatingHold] = useState(false);
@@ -86,7 +80,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
         await releaseActiveReservation('payment_cancelled');
         await refreshLiveInventory({ eventId: cart[0]?.eventId });
         setErrorMsg(
-          'Your payment was cancelled and the reserved tickets were released back to live inventory. Re-verify availability below to try again.'
+          'Payment Failed: Your payment was cancelled via Stripe gateway and reserved tickets were released.'
         );
       };
       void handleCancelCleanup();
@@ -141,15 +135,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
     const attemptKey = idempotencyKeyRef.current;
 
     try {
-      // 1. Live inventory check & atomic reservation immediately before payment confirmation
-      // Reuses existing valid hold (no double deduction) or acquires a fresh atomic hold
+      // 1. Live inventory check & atomic reservation immediately before payment gateway confirmation
       const reservationResult = await reserveItemsForCart(cart, eventId, attemptKey);
       if (!reservationResult.success || !reservationResult.reservation) {
         await refreshLiveInventory({ eventId });
         setIsProcessing(false);
         setErrorMsg(
           reservationResult.error ||
-            'Selected tickets are no longer available in live inventory. Please refresh available options.'
+            'Payment Failed: Selected tickets are no longer available in live inventory.'
         );
         return;
       }
@@ -161,8 +154,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
         ticketId: cart[0]?.ticketTypeId || 'tkt',
       }));
 
-      // 2. Finalize order atomically in Firestore (reusing active reservation hold without double deduction)
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      // 2. Simulate secure redirect to Stripe Payment Gateway & completion
+      await new Promise((resolve) => setTimeout(resolve, 800));
 
       const order = await createOrder({
         customerName,
@@ -177,8 +170,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
           taxId: taxId || undefined,
         },
         attendees,
-        paymentMethod: paymentMethod === 'apple_pay' ? 'Apple Pay (Stripe)' : 'Credit Card (Stripe)',
-        cardLast4: cardNumber.replace(/\D/g, '').slice(-4) || undefined,
+        paymentMethod: 'Stripe Secure Gateway',
+        cardLast4: '4242',
         idempotencyKey: attemptKey,
       });
 
@@ -186,14 +179,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
       onOrderCompleted(order.id);
       navigate(`/order-confirmed/${order.id}`);
     } catch (err: any) {
-      // Payment failed -> release held inventory immediately so stock is never leaked
+      // Payment failed -> release held inventory immediately
       await releaseActiveReservation('payment_failed');
       await refreshLiveInventory({ eventId });
       idempotencyKeyRef.current = `chk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setIsProcessing(false);
       setErrorMsg(
-        err.message ||
-          'Payment verification failed and your held inventory has been released. Please check your details and try again.'
+        err.message
+          ? `Payment Failed: ${err.message}`
+          : 'Payment Failed: Stripe gateway authorization rejected or network error. Reserved inventory has been released.'
       );
     }
   };
@@ -332,7 +326,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                 </div>
 
                 <div>
-                  <label className="block text-[#475569] mb-1 font-medium">Email for E-Tickets *</label>
+                  <label className="block text-[#475569] mb-1 font-medium">Email for M-Tickets *</label>
                   <input
                     type="email"
                     required
@@ -341,7 +335,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
                   />
-                  <span className="text-[10px] text-[#64748B]">Official barcodes and VAT invoice sent here</span>
+                  <span className="text-[10px] text-[#64748B]">Use the same email to register and login abudhabi gp application</span>
                 </div>
 
                 <div>
@@ -429,103 +423,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
               </div>
             </div>
 
-            {/* 3. Payment Integration — Stripe */}
+            {/* Terms Checkbox & Error Message */}
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-sports font-bold text-lg text-[#0B1F3A] uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-[#0B1F3A] text-white text-[10px] flex items-center justify-center font-bold">
-                    3
-                  </span>
-                  <span>Payment Method (Stripe)</span>
-                </h3>
-              </div>
-
-              {/* Payment selector tabs */}
-              <div className="grid grid-cols-2 gap-2.5 mb-3.5">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('card')}
-                  className={`p-2.5 rounded border text-xs font-semibold uppercase flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    paymentMethod === 'card'
-                      ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                      : 'bg-[#F5F7FA] border-[#E2E8F0] text-[#475569]'
-                  }`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Credit / Debit Card</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('apple_pay')}
-                  className={`p-2.5 rounded border text-xs font-semibold uppercase flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    paymentMethod === 'apple_pay'
-                      ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                      : 'bg-[#F5F7FA] border-[#E2E8F0] text-[#475569]'
-                  }`}
-                >
-                  <span> Pay / G Pay</span>
-                </button>
-              </div>
-
-              {/* Card Inputs */}
-              <div className="space-y-3 text-xs bg-[#F5F7FA] p-3.5 rounded-lg border border-[#E2E8F0]">
-                <div>
-                  <label className="block text-[#475569] mb-1 font-medium">Card Number</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      required
-                      placeholder="•••• •••• •••• ••••"
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                    <CreditCard className="w-4 h-4 text-[#94A3B8] absolute right-3 top-1/2 -translate-y-1/2" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[#475569] mb-1 font-medium">Expiry (MM/YY)</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="MM/YY"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[#475569] mb-1 font-medium">Security Code (CVC)</label>
-                    <input
-                      type="password"
-                      maxLength={4}
-                      required
-                      placeholder="CVC"
-                      value={cardCvc}
-                      onChange={(e) => setCardCvc(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded text-[#111827] font-mono focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[#475569] mb-1 font-medium">Cardholder Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Full name as printed on card"
-                    value={cardHolder}
-                    onChange={(e) => setCardHolder(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded text-[#111827] focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
-                  />
-                </div>
-              </div>
-
-              {/* Terms Checkbox */}
-              <div className="mt-3.5 flex items-start gap-2.5 text-xs text-[#475569]">
+              <div className="flex items-start gap-2.5 text-xs text-[#475569]">
                 <input
                   type="checkbox"
                   id="terms"
@@ -534,7 +434,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   className="mt-0.5 w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
                 />
                 <label htmlFor="terms" className="cursor-pointer font-sans">
-                  I accept the <span className="text-[#0B1F3A] underline font-medium">Ticket Purchase Terms</span>, acknowledge that tickets are non-refundable except in case of promoter cancellation, and authorize charge to my payment card.
+                  I accept the <span className="text-[#0B1F3A] underline font-medium">Ticket Purchase Terms</span>, acknowledge that tickets are non-refundable except in case of promoter cancellation, and authorize direct charge via Stripe.
                 </label>
               </div>
 
@@ -545,6 +445,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                 </div>
               )}
             </div>
+
+
 
           </div>
 

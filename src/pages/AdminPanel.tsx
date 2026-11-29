@@ -1,11 +1,29 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../services/store';
-import { GrandPrixEvent, TicketType, EventCategory, Order, EmailJob, TicketCategory, RaceDayOption, IssuedTicket } from '../types';
+import {
+  GrandPrixEvent,
+  TicketType,
+  EventCategory,
+  Order,
+  EmailJob,
+  TicketCategory,
+  RaceDayOption,
+  IssuedTicket,
+  DEFAULT_RACE_DAY_OPTIONS,
+} from '../types';
 import { runCompleteFunctionalAudit, FullAuditReport } from '../services/qaAuditRunner';
+import { auth } from '../firebase';
 import {
   uploadImageToCloudinary,
   checkCloudinaryStatus,
   CloudinaryFolder,
+  checkAdminAuthStatus,
+  claimAdminCredentialsOnServer,
+  loginAdminWithServer,
+  exchangeFirebaseTokenForAdminSession,
+  logoutAdminServerSession,
+  getInMemoryAdminToken,
+  getInMemoryAdminEmail,
 } from '../services/cloudinaryService';
 import {
   LayoutDashboard,
@@ -56,6 +74,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     events,
     tickets,
     categories,
+    raceDayOptions,
     orders,
     discounts,
     emailJobs,
@@ -66,8 +85,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     currentUser,
     isFirebaseAdmin,
     firebaseAuthEmail,
+    firestoreSyncError,
+    isSyncingFirestore,
+    lastFirestoreSyncAt,
+    syncAllDataToFirestore,
     signInAdminWithGoogle,
     loginWithEmail,
+    registerWithEmail,
     logoutUser,
     updateEvent,
     createEvent,
@@ -81,6 +105,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     addCategory,
     updateCategory,
     deleteCategory,
+    updateRaceDayOptions,
     sendCustomEmail,
     refundOrder,
     resendConfirmationEmail,
@@ -88,11 +113,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     toggleDiscountActive
   } = useStore();
 
-  // Authentication State
+  // Authentication State (held strictly in memory — never in localStorage)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    return localStorage.getItem('mastrotickets_admin_auth') === 'true';
+    return Boolean(getInMemoryAdminToken());
   });
-  const [loginUsername, setLoginUsername] = useState('');
+  const [requiresServerClaim, setRequiresServerClaim] = useState<boolean>(false);
+  const [activeAdminEmail, setActiveAdminEmail] = useState<string | null>(() => getInMemoryAdminEmail());
+  const [loginUsername, setLoginUsername] = useState('adminWebapp@mastrotickets.co');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isEmailAuthBusy, setIsEmailAuthBusy] = useState(false);
@@ -107,7 +134,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     checkCloudinaryStatus()
       .then((res) => setCloudinaryReady(res.configured))
       .catch(() => setCloudinaryReady(false));
+
+    checkAdminAuthStatus()
+      .then((status) => {
+        setRequiresServerClaim(status.requiresClaim);
+        if (status.defaultEmail) {
+          setLoginUsername((prev) => prev || status.defaultEmail);
+        }
+        if (status.authenticated) {
+          setIsAdminAuthenticated(true);
+          setActiveAdminEmail(status.adminEmail);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  // Sync verified Firebase Admin session with server-side Bearer session & flush LocalStorage cache to Firestore
+  useEffect(() => {
+    if (isFirebaseAdmin && auth.currentUser) {
+      setIsAdminAuthenticated(true);
+      setActiveAdminEmail(firebaseAuthEmail || auth.currentUser.email || null);
+      if (!getInMemoryAdminToken()) {
+        auth.currentUser
+          .getIdToken()
+          .then((idToken) => exchangeFirebaseTokenForAdminSession(idToken))
+          .catch(() => {});
+      }
+    }
+  }, [isFirebaseAdmin, firebaseAuthEmail]);
+
+  useEffect(() => {
+    if (isAdminAuthenticated) {
+      void syncAllDataToFirestore();
+    }
+  }, [isAdminAuthenticated]);
 
   const handleCloudinaryUpload = async (
     file: File | undefined,
@@ -130,52 +190,109 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     }
   };
 
+  const syncFirebaseAdminAccount = async (email: string, password: string) => {
+    const loginRes = await loginWithEmail(email, password);
+    if (!loginRes.success && email.toLowerCase() === 'adminwebapp@mastrotickets.co') {
+      await registerWithEmail({
+        displayName: 'Mastro Operations Admin',
+        email,
+        password,
+        country: 'Hungary',
+      }).catch(() => {});
+    }
+  };
+
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
     const identifier = loginUsername.trim();
 
-    if (identifier === 'mastrotickets' && loginPassword === 'mastrotickets@123') {
-      setIsAdminAuthenticated(true);
-      localStorage.setItem('mastrotickets_admin_auth', 'true');
-      showToast('Welcome, Administrator! Authenticated successfully.');
+    if (!identifier.includes('@')) {
+      setLoginError('Please enter a valid administrator email address (e.g. adminWebapp@mastrotickets.co).');
       return;
     }
 
-    if (identifier.includes('@')) {
-      setIsEmailAuthBusy(true);
-      const res = await loginWithEmail(identifier, loginPassword);
-      setIsEmailAuthBusy(false);
-      if (res.success) {
-        setIsAdminAuthenticated(true);
-        localStorage.setItem('mastrotickets_admin_auth', 'true');
-        showToast(res.message);
-      } else {
-        setLoginError(res.message);
+    setIsEmailAuthBusy(true);
+    try {
+      if (requiresServerClaim) {
+        const claimRes = await claimAdminCredentialsOnServer(identifier, loginPassword);
+        if (claimRes.success) {
+          await syncFirebaseAdminAccount(identifier, loginPassword);
+          setRequiresServerClaim(false);
+          setActiveAdminEmail(claimRes.adminEmail || identifier);
+          setIsAdminAuthenticated(true);
+          setLoginPassword('');
+          showToast(claimRes.message);
+          return;
+        }
+        setLoginError(claimRes.message);
+        return;
       }
-      return;
-    }
 
-    setLoginError('Invalid administrator credentials. Enter your Firebase admin email & password or local admin credentials.');
+      const serverLogin = await loginAdminWithServer(identifier, loginPassword);
+      if (serverLogin.success) {
+        await syncFirebaseAdminAccount(identifier, loginPassword);
+        setActiveAdminEmail(serverLogin.adminEmail || identifier);
+        setIsAdminAuthenticated(true);
+        setLoginPassword('');
+        showToast(serverLogin.message);
+        return;
+      }
+
+      if (serverLogin.requiresClaim) {
+        setRequiresServerClaim(true);
+        setLoginError(serverLogin.message);
+        return;
+      }
+
+      // Fallback check for verified Firebase Admin accounts
+      const fbRes = await loginWithEmail(identifier, loginPassword);
+      if (fbRes.success && auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        const exchange = await exchangeFirebaseTokenForAdminSession(idToken);
+        if (exchange.success) {
+          setActiveAdminEmail(exchange.adminEmail || identifier);
+          setIsAdminAuthenticated(true);
+          setLoginPassword('');
+          showToast('Authenticated via verified Firebase Admin account.');
+          return;
+        }
+      }
+
+      setLoginError(serverLogin.message);
+    } finally {
+      setIsEmailAuthBusy(false);
+    }
   };
 
   const handleAdminGoogleSignIn = async () => {
     setIsGoogleAuthBusy(true);
     setLoginError(null);
-    const res = await signInAdminWithGoogle();
-    setIsGoogleAuthBusy(false);
-    if (res.success) {
-      setIsAdminAuthenticated(true);
-      localStorage.setItem('mastrotickets_admin_auth', 'true');
-      showToast(res.message);
-    } else {
+    try {
+      const res = await signInAdminWithGoogle();
+      if (res.success && auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        const exchange = await exchangeFirebaseTokenForAdminSession(idToken);
+        if (exchange.success) {
+          setActiveAdminEmail(exchange.adminEmail || auth.currentUser.email || null);
+          setIsAdminAuthenticated(true);
+          showToast(res.message);
+          return;
+        }
+        setLoginError('This Google account is not authorized for admin operations.');
+        return;
+      }
       setLoginError(res.message);
+    } finally {
+      setIsGoogleAuthBusy(false);
     }
   };
 
   const handleAdminLogout = () => {
     setIsAdminAuthenticated(false);
-    localStorage.removeItem('mastrotickets_admin_auth');
+    setActiveAdminEmail(null);
+    setLoginPassword('');
+    void logoutAdminServerSession();
     logoutUser();
     showToast('Signed out of Admin Panel.');
   };
@@ -253,49 +370,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     circuit: '',
     location: '',
     country: '',
-    countryCode: 'HU',
-    flag: '🇭🇺',
-    dates: 'Jul 24 - Jul 26, 2026',
-    startDate: '2026-07-24',
-    endDate: '2026-07-26',
-    round: 13,
+    countryCode: 'AE',
+    flag: '🇦🇪',
+    dates: 'Dec 04 - Dec 06, 2026',
+    startDate: '2026-12-04',
+    endDate: '2026-12-06',
+    round: 24,
     season: 2026,
-    timezone: 'Europe/Budapest',
-    banner: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=1200&q=80',
-    description: 'Official Formula 1 Hungarian Grand Prix weekend at the Hungaroring in Budapest featuring covered grandstands and VIP hospitality.',
+    timezone: 'Asia/Dubai',
+    banner: 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?auto=format&fit=crop&w=1400&q=80',
+    circuitMapSvg: '',
+    description: 'Official Formula 1 Etihad Airways Abu Dhabi Grand Prix season finale at Yas Marina Circuit featuring shaded grandstands, VIP hospitality, and Yasalam After-Race Concerts at Etihad Park.',
     status: 'published' as const,
     startingPrice: 350,
     featured: true,
-    lapDistance: '4.381 km',
-    numberOfLaps: 70,
-    raceDistance: '306.630 km',
+    lapDistance: '5.281 km',
+    numberOfLaps: 58,
+    raceDistance: '306.183 km',
     lapRecord: {
-      time: '1:16.627',
-      driver: 'Lewis Hamilton',
-      year: 2020
+      time: '1:26.103',
+      driver: 'Max Verstappen',
+      year: 2021
     },
     schedule: [
       {
         day: 'Friday',
-        date: 'Jul 24, 2026',
+        date: 'Dec 04, 2026',
         sessions: [
           { name: 'Practice 1', time: '13:30 - 14:30', type: 'practice' as const },
-          { name: 'Practice 2', time: '17:00 - 18:00', type: 'practice' as const }
+          { name: 'Practice 2 (Twilight)', time: '17:00 - 18:00', type: 'practice' as const },
+          { name: 'Yasalam After-Race Concert (Etihad Park)', time: '20:30 - 23:30', type: 'concert' as const }
         ]
       },
       {
         day: 'Saturday',
-        date: 'Jul 25, 2026',
+        date: 'Dec 05, 2026',
         sessions: [
-          { name: 'Practice 3', time: '12:30 - 13:30', type: 'practice' as const },
-          { name: 'Qualifying', time: '16:00 - 17:00', type: 'qualifying' as const }
+          { name: 'Practice 3', time: '14:30 - 15:30', type: 'practice' as const },
+          { name: 'Qualifying (Under Floodlights)', time: '18:00 - 19:00', type: 'qualifying' as const },
+          { name: 'Yasalam After-Race Concert (Etihad Park)', time: '20:30 - 23:45', type: 'concert' as const }
         ]
       },
       {
         day: 'Sunday',
-        date: 'Jul 26, 2026',
+        date: 'Dec 06, 2026',
         sessions: [
-          { name: 'Grand Prix (70 Laps)', time: '15:00', type: 'race' as const }
+          { name: 'Abu Dhabi Grand Prix Finale (58 Laps)', time: '17:00 - 19:00', type: 'race' as const },
+          { name: 'Season Finale After-Race Concert (Etihad Park)', time: '21:00 - 00:00', type: 'concert' as const }
         ]
       }
     ]
@@ -307,27 +428,49 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     eventId: events[0]?.id || '',
     category: 'grandstand' as TicketCategory,
     raceDay: '3-Day Package' as RaceDayOption,
-    section: 'Super Gold Grandstand Covered',
-    description: 'Premium shaded grandstand at the Hungaroring with panoramic views of the main straight, pit lane, and podium ceremony.',
+    section: 'Main Grandstand Shaded',
+    description: 'Premium shaded grandstand at Yas Marina Circuit in Abu Dhabi with views of the starting grid, pit lane, podium ceremony, and Yasalam After-Race Concert access at Etihad Park.',
     price: 490,
     fee: 25,
     capacity: 250,
     availableQuantity: 250,
-    features: 'Covered Seating, Giant Screen View, F1 Fanzone Access, Mobile Ticket Transfer',
+    features: 'Shaded Grandstand Seating, Yasalam After-Race Concert Access, F1 Fanzone & Oasis Entry, Mobile Ticket Transfer',
     isAssignedSeating: true,
     deliveryType: 'instant_eticket' as const,
     status: 'available' as const,
     maxPerOrder: 8,
-    imageUrl: ''
+    imageUrl: '',
+    vatIncluded: true,
+    vatRate: 5
   });
 
   // Category Form State
-  const [categoryForm, setCategoryForm] = useState({
+  const [categoryForm, setCategoryForm] = useState<{
+    name: string;
+    slug: string;
+    description: string;
+    badgeColor: string;
+    raceDayOptions: string[];
+  }>({
     name: '',
     slug: '',
     description: '',
-    badgeColor: '#0B1F3A'
+    badgeColor: '#0B1F3A',
+    raceDayOptions: [...raceDayOptions],
   });
+  const [newCategoryRaceDayInput, setNewCategoryRaceDayInput] = useState('');
+  const [editCategoryRaceDayInput, setEditCategoryRaceDayInput] = useState('');
+  const [globalRaceDayInput, setGlobalRaceDayInput] = useState('');
+  const [editingGlobalRaceDayIdx, setEditingGlobalRaceDayIdx] = useState<number | null>(null);
+  const [editingGlobalRaceDayValue, setEditingGlobalRaceDayValue] = useState('');
+
+  const getRaceDayOptionsForCategory = (categorySlug?: string): string[] => {
+    const matched = categories.find((c) => c.slug === categorySlug);
+    if (matched && Array.isArray(matched.raceDayOptions) && matched.raceDayOptions.length > 0) {
+      return matched.raceDayOptions;
+    }
+    return raceDayOptions.length > 0 ? raceDayOptions : DEFAULT_RACE_DAY_OPTIONS;
+  };
 
   // Email Writing Form State
   const [emailForm, setEmailForm] = useState({
@@ -362,7 +505,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     e.preventDefault();
     if (uploadingField) return;
     if (editingEvent) {
-      if (editingEvent.banner.startsWith('blob:')) {
+      if (editingEvent.banner.startsWith('blob:') || editingEvent.circuitMapSvg?.startsWith('blob:')) {
         setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
         return;
       }
@@ -376,7 +519,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const handleCreateEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (uploadingField || !eventForm.name.trim()) return;
-    if (eventForm.banner.startsWith('blob:')) {
+    if (eventForm.banner.startsWith('blob:') || eventForm.circuitMapSvg?.startsWith('blob:')) {
       setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
       return;
     }
@@ -390,7 +533,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       name: '',
       circuit: '',
       location: '',
-      country: ''
+      country: '',
+      circuitMapSvg: ''
     });
   };
 
@@ -424,28 +568,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
       return;
     }
-    const targetEventId = ticketForm.eventId || events[0]?.id || '';
-    if (!targetEventId) {
-      setUploadError('Please create a Grand Prix Event first before creating tickets.');
-      return;
-    }
+    const targetEventId = ticketForm.eventId || events[0]?.id || 'gp-abu-dhabi-2026';
+    const targetCategory = ticketForm.category || categories[0]?.slug || 'grandstand';
+    const allowedDays = getRaceDayOptionsForCategory(targetCategory);
+    const targetRaceDay = ticketForm.raceDay || allowedDays[0] || '3-Day Package';
     const featuresArray = ticketForm.features
       .split(',')
       .map((f) => f.trim())
       .filter(Boolean);
 
-    createTicket({
+    const created = createTicket({
       ...ticketForm,
       eventId: targetEventId,
+      category: targetCategory,
+      raceDay: targetRaceDay,
+      section: ticketForm.section.trim() || 'Main Grandstand Shaded',
+      capacity: Math.max(Number(ticketForm.capacity) || 0, Number(ticketForm.availableQuantity) || 0),
+      availableQuantity: Math.max(0, Number(ticketForm.availableQuantity) || 0),
       features: featuresArray
     });
     setIsAddingTicket(false);
     setUploadError(null);
-    showToast(`Ticket "${ticketForm.name}" created and saved to Firestore.`);
+    showToast(`Ticket "${created.name}" saved to Firestore & LocalStorage cache.`);
     setTicketForm({
       ...ticketForm,
+      eventId: targetEventId,
+      category: targetCategory,
+      raceDay: targetRaceDay,
       name: '',
-      section: '',
+      section: 'Main Grandstand Shaded',
       price: 350,
       imageUrl: ''
     });
@@ -459,27 +610,68 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   };
 
   // Handle Category Actions
+  const openAddCategoryModal = () => {
+    setCategoryForm({
+      name: '',
+      slug: '',
+      description: '',
+      badgeColor: '#0B1F3A',
+      raceDayOptions: [...raceDayOptions],
+    });
+    setNewCategoryRaceDayInput('');
+    setIsAddingCategory(true);
+  };
+
+  const openEditCategoryModal = (cat: EventCategory) => {
+    setEditingCategory({
+      ...cat,
+      raceDayOptions:
+        Array.isArray(cat.raceDayOptions) && cat.raceDayOptions.length > 0
+          ? [...cat.raceDayOptions]
+          : [...raceDayOptions],
+    });
+    setEditCategoryRaceDayInput('');
+  };
+
   const handleCreateCategory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryForm.name.trim()) return;
     const slug = categoryForm.slug || categoryForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const cleanedDays = categoryForm.raceDayOptions
+      .map((d) => d.trim())
+      .filter(Boolean);
     addCategory({
       name: categoryForm.name,
       slug,
       description: categoryForm.description,
-      badgeColor: categoryForm.badgeColor
+      badgeColor: categoryForm.badgeColor,
+      raceDayOptions: cleanedDays.length > 0 ? cleanedDays : [...raceDayOptions],
     });
     setIsAddingCategory(false);
-    showToast(`Category "${categoryForm.name}" added.`);
-    setCategoryForm({ name: '', slug: '', description: '', badgeColor: '#0B1F3A' });
+    showToast(`Category "${categoryForm.name}" added with ${cleanedDays.length || raceDayOptions.length} race day option(s).`);
+    setCategoryForm({
+      name: '',
+      slug: '',
+      description: '',
+      badgeColor: '#0B1F3A',
+      raceDayOptions: [...raceDayOptions],
+    });
+    setNewCategoryRaceDayInput('');
   };
 
   const handleSaveCategory = (e: React.FormEvent) => {
     e.preventDefault();
     if (editingCategory) {
-      updateCategory(editingCategory);
+      const cleanedDays = (editingCategory.raceDayOptions || [])
+        .map((d) => d.trim())
+        .filter(Boolean);
+      updateCategory({
+        ...editingCategory,
+        raceDayOptions: cleanedDays.length > 0 ? cleanedDays : [...raceDayOptions],
+      });
       setEditingCategory(null);
-      showToast(`Category "${editingCategory.name}" updated.`);
+      setEditCategoryRaceDayInput('');
+      showToast(`Category "${editingCategory.name}" and its race day options updated.`);
     }
   };
 
@@ -488,6 +680,49 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       deleteCategory(id);
       showToast(`Category "${name}" deleted.`);
     }
+  };
+
+  const handleAddGlobalRaceDayOption = () => {
+    const trimmed = globalRaceDayInput.trim();
+    if (!trimmed) return;
+    if (raceDayOptions.includes(trimmed)) {
+      showToast(`Race day option "${trimmed}" already exists.`);
+      return;
+    }
+    const next = [...raceDayOptions, trimmed];
+    updateRaceDayOptions(next);
+    setGlobalRaceDayInput('');
+    showToast(`Added race day option "${trimmed}".`);
+  };
+
+  const handleSaveGlobalRaceDayEdit = (idx: number) => {
+    const trimmed = editingGlobalRaceDayValue.trim();
+    if (!trimmed) return;
+    const oldVal = raceDayOptions[idx];
+    const next = raceDayOptions.map((opt, i) => (i === idx ? trimmed : opt));
+    updateRaceDayOptions(next);
+    // Sync across categories that used the old option label
+    categories.forEach((cat) => {
+      if (Array.isArray(cat.raceDayOptions) && cat.raceDayOptions.includes(oldVal)) {
+        updateCategory({
+          ...cat,
+          raceDayOptions: cat.raceDayOptions.map((o) => (o === oldVal ? trimmed : o)),
+        });
+      }
+    });
+    setEditingGlobalRaceDayIdx(null);
+    setEditingGlobalRaceDayValue('');
+    showToast(`Updated race day option "${oldVal}" → "${trimmed}".`);
+  };
+
+  const handleRemoveGlobalRaceDayOption = (optToRemove: string) => {
+    if (raceDayOptions.length <= 1) {
+      showToast('At least one race day option must remain.');
+      return;
+    }
+    const next = raceDayOptions.filter((o) => o !== optToRemove);
+    updateRaceDayOptions(next);
+    showToast(`Removed race day option "${optToRemove}".`);
   };
 
   // Handle Email Sending
@@ -625,6 +860,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
           {/* Form */}
           <form onSubmit={handleAdminLogin} className="p-6 sm:p-8 space-y-4 text-xs">
+            {requiresServerClaim && (
+              <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>First-Run Admin Credential Setup</span>
+                </div>
+                <p className="text-[11px] text-amber-800 leading-relaxed">
+                  Enter your administrator email and password below to securely hash and lock your admin credentials on the server, or set <code className="font-mono font-bold">ADMIN_EMAIL</code> and <code className="font-mono font-bold">ADMIN_PASSWORD</code> in Settings → Secrets.
+                </p>
+              </div>
+            )}
+
             {loginError && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs flex items-center gap-2">
                 <X className="w-4 h-4 shrink-0 text-red-600" />
@@ -634,12 +881,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
             <div>
               <label className="block text-[#64748B] font-bold uppercase tracking-wider mb-1.5">
-                Admin Email or Username
+                Administrator Email
               </label>
               <input
-                type="text"
+                type="email"
                 required
-                placeholder="admin@mastrotickets.com or mastrotickets"
+                autoComplete="username"
+                placeholder="adminWebapp@mastrotickets.co"
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] font-medium focus:border-[#123B67] focus:outline-none"
@@ -653,7 +901,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <input
                 type="password"
                 required
-                placeholder="Enter password"
+                autoComplete="current-password"
+                placeholder="Enter administrator password"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] font-medium focus:border-[#123B67] focus:outline-none"
@@ -666,31 +915,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               className="w-full py-3 bg-[#123B67] hover:bg-[#1D5288] text-white font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer shadow-md text-xs mt-2 flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {isEmailAuthBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{isEmailAuthBusy ? 'Signing In...' : 'Sign In with Email & Password'}</span>
+              <span>
+                {isEmailAuthBusy
+                  ? 'Verifying Credentials...'
+                  : requiresServerClaim
+                  ? 'Activate & Sign In as Administrator'
+                  : 'Sign In to Admin Operations'}
+              </span>
             </button>
 
-            <div className="relative py-2">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-[#E2E8F0]" />
-              </div>
-              <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-                <span className="bg-white px-2 text-[#64748B] font-semibold">Or Continue With Google</span>
-              </div>
-            </div>
 
-            <button
-              type="button"
-              disabled={isGoogleAuthBusy || isEmailAuthBusy}
-              onClick={handleAdminGoogleSignIn}
-              className="w-full py-2.5 bg-white hover:bg-[#F5F7FA] text-[#0B1F3A] border border-[#CBD5E1] font-bold rounded-lg transition-all cursor-pointer text-xs flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {isGoogleAuthBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin text-[#123B67]" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 text-[#15803D]" />
-              )}
-              <span>Sign In with Google</span>
-            </button>
 
             <div className="text-center pt-2">
               <button
@@ -732,29 +966,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           <span className="text-xs font-mono text-[#15803D] font-bold">ADMIN OPERATIONS</span>
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-4 text-xs">
-          {!isFirebaseAdmin && (
-            <button
-              type="button"
-              onClick={handleAdminGoogleSignIn}
-              disabled={isGoogleAuthBusy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1F3A] hover:bg-[#123B67] text-white font-semibold cursor-pointer transition-colors disabled:opacity-60"
-            >
-              {isGoogleAuthBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              )}
-              <span>Connect Google Admin</span>
-            </button>
-          )}
+        <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs flex-wrap justify-end">
+          <button
+            type="button"
+            disabled={isSyncingFirestore}
+            onClick={async () => {
+              const res = await syncAllDataToFirestore();
+              showToast(res.message);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-semibold cursor-pointer transition-colors disabled:opacity-60"
+            title={
+              lastFirestoreSyncAt
+                ? `Last synced to Firestore at ${new Date(lastFirestoreSyncAt).toLocaleTimeString()}`
+                : 'Sync all LocalStorage cached records to Cloud Firestore'
+            }
+          >
+            {isSyncingFirestore ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Database className="w-3.5 h-3.5" />
+            )}
+            <span>{isSyncingFirestore ? 'Syncing Firestore...' : 'Sync All to Firestore'}</span>
+          </button>
+
+
 
           <div className="flex items-center gap-2">
             <span className="text-[#64748B] hidden md:inline font-mono">
-              {firebaseAuthEmail || 'mastrotickets'}
+              {firebaseAuthEmail || activeAdminEmail || 'adminWebapp@mastrotickets.co'}
             </span>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#123B67] text-white uppercase">
-              {isFirebaseAdmin ? 'Verified Admin' : 'Administrator'}
+              {isFirebaseAdmin ? 'Firestore + Cache' : 'LocalStorage Cache + Sync'}
             </span>
           </div>
 
@@ -776,6 +1018,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         </div>
       </div>
 
+      {firestoreSyncError && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>LocalStorage Cache Active:</strong> All tickets, events, categories, and orders are saved in browser LocalStorage cache and automatically queued for Firestore. ({firestoreSyncError})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await syncAllDataToFirestore();
+              showToast(res.message);
+            }}
+            className="px-3 py-1 rounded bg-amber-800 hover:bg-amber-900 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+          >
+            Retry Firestore Sync
+          </button>
+        </div>
+      )}
+
       {toastMessage && (
         <div className="fixed top-16 right-6 z-50 p-4 bg-white border border-[#15803D] rounded-lg text-xs text-[#15803D] shadow-xl flex items-center gap-2 animate-in slide-in-from-top-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -790,7 +1053,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         <aside className="w-full md:w-64 bg-white border-r border-[#E2E8F0] p-4 space-y-1 shrink-0">
           {[
             { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
-            { id: 'events', label: 'Grand Prix Events', icon: Calendar, badge: events.length },
+            { id: 'events', label: 'Events', icon: Calendar, badge: events.length },
             { id: 'tickets', label: 'Tickets & Verification', icon: Ticket, badge: tickets.length },
             { id: 'ledger', label: 'Inventory Ledger', icon: Database, badge: inventoryLedger.length },
             { id: 'categories', label: 'Categories & Sectors', icon: Layers, badge: categories.length },
@@ -967,10 +1230,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
-                    Grand Prix Events ({filteredEvents.length})
+                    Events ({filteredEvents.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Manage calendar race listings, dates, circuits, starting prices, and banner visuals.
+                    Manage event listings, dates, venues/circuits, starting prices, and banner visuals.
                   </p>
                 </div>
 
@@ -1003,7 +1266,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
                       <th className="p-3.5">Round</th>
                       <th className="p-3.5">Event Name</th>
-                      <th className="p-3.5">Circuit & Location</th>
+                      <th className="p-3.5">Venue / Circuit & Location</th>
                       <th className="p-3.5">Dates</th>
                       <th className="p-3.5">Starting Price</th>
                       <th className="p-3.5">Status</th>
@@ -1138,7 +1401,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     onChange={(e) => setTicketEventFilter(e.target.value)}
                     className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
                   >
-                    <option value="all">All Grand Prix Events</option>
+                    <option value="all">All Events</option>
                     {events.map((evt) => (
                       <option key={evt.id} value={evt.id}>
                         {evt.name}
@@ -1358,12 +1621,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     Ticket Categories & Grandstand Sectors ({categories.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Manage taxonomy for Covered Grandstands, General Admission Hill, VIP Hospitality, and Concerts.
+                    Manage ticket categories and customize the Race Day Options available when adding or editing tickets.
                   </p>
                 </div>
 
                 <button
-                  onClick={() => setIsAddingCategory(true)}
+                  onClick={openAddCategoryModal}
                   className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Plus className="w-4 h-4" />
@@ -1371,9 +1634,130 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 </button>
               </div>
 
+              {/* Editable Race Day Options Manager on Category Creation Page */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#123B67]" />
+                      <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase">
+                        Race Day Options Configuration ({raceDayOptions.length})
+                      </h3>
+                    </div>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      Add, rename, or remove Race Day Options used in the Add Ticket and Edit Ticket dropdowns and assigned to categories.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateRaceDayOptions([...DEFAULT_RACE_DAY_OPTIONS]);
+                      showToast('Reset default Race Day Options.');
+                    }}
+                    className="px-3 py-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded-lg text-[11px] font-semibold cursor-pointer self-start sm:self-auto"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {raceDayOptions.map((opt, idx) => (
+                    <div
+                      key={`${opt}-${idx}`}
+                      className="inline-flex items-center gap-1.5 bg-[#F5F7FA] border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-xs"
+                    >
+                      {editingGlobalRaceDayIdx === idx ? (
+                        <>
+                          <input
+                            type="text"
+                            value={editingGlobalRaceDayValue}
+                            onChange={(e) => setEditingGlobalRaceDayValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveGlobalRaceDayEdit(idx);
+                              } else if (e.key === 'Escape') {
+                                setEditingGlobalRaceDayIdx(null);
+                              }
+                            }}
+                            className="px-2 py-0.5 bg-white border border-[#123B67] rounded text-xs text-[#0B1F3A] font-semibold w-40 focus:outline-none"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveGlobalRaceDayEdit(idx)}
+                            className="text-emerald-700 hover:text-emerald-800 font-bold text-[11px] px-1 cursor-pointer"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingGlobalRaceDayIdx(null)}
+                            className="text-[#64748B] hover:text-[#0B1F3A] text-[11px] px-1 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-[#0B1F3A]">{opt}</span>
+                          <button
+                            type="button"
+                            title="Edit Race Day Option"
+                            onClick={() => {
+                              setEditingGlobalRaceDayIdx(idx);
+                              setEditingGlobalRaceDayValue(opt);
+                            }}
+                            className="p-0.5 text-[#123B67] hover:bg-[#E2E8F0] rounded cursor-pointer"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete Race Day Option"
+                            onClick={() => handleRemoveGlobalRaceDayOption(opt)}
+                            className="p-0.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Weekend Pass, Sunday, Sprint Shootout...)"
+                    value={globalRaceDayInput}
+                    onChange={(e) => setGlobalRaceDayInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddGlobalRaceDayOption();
+                      }
+                    }}
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddGlobalRaceDayOption}
+                    className="px-4 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Race Day Option</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {categories.map((cat) => {
                   const count = tickets.filter((t) => t.category === cat.slug).length;
+                  const catRaceDays =
+                    Array.isArray(cat.raceDayOptions) && cat.raceDayOptions.length > 0
+                      ? cat.raceDayOptions
+                      : raceDayOptions;
                   return (
                     <div key={cat.id} className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs flex flex-col justify-between">
                       <div>
@@ -1392,14 +1776,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                         <p className="text-xs text-[#64748B] mt-1.5 leading-relaxed">
                           {cat.description}
                         </p>
+
+                        <div className="mt-3 pt-3 border-t border-[#F1F5F9]">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
+                            Race Day Options ({catRaceDays.length})
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {catRaceDays.map((dayOpt) => (
+                              <span
+                                key={dayOpt}
+                                className="px-2 py-0.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[10px] font-semibold text-[#0B1F3A]"
+                              >
+                                {dayOpt}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
                       </div>
 
                       <div className="mt-5 pt-3 border-t border-[#E2E8F0] flex items-center justify-end gap-2">
                         <button
-                          onClick={() => setEditingCategory(cat)}
+                          onClick={() => openEditCategoryModal(cat)}
                           className="px-3 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded text-xs font-semibold cursor-pointer"
                         >
-                          Edit
+                          Edit Category & Race Days
                         </button>
                         <button
                           onClick={() => handleDeleteCategory(cat.id, cat.name)}
@@ -1994,13 +2394,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
                 <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-sm text-[#0B1F3A]">Budapest Operations & Pricing</span>
+                    <span className="font-bold text-sm text-[#0B1F3A]">Corporate HQ &amp; Abu Dhabi Event Operations</span>
                     <span className="px-2 py-0.5 rounded bg-[#15803D]/10 text-[#15803D] text-[10px] font-bold uppercase">
                       Active
                     </span>
                   </div>
                   <p className="text-xs text-[#64748B]">
-                    Operating out of Budapest, Hungary (Europe/Budapest CET/CEST) with USD ($) Stripe checkout.
+                    Headquartered in Budapest, Hungary · Ticketing &amp; Yasalam After-Race Concerts for Yas Marina Circuit, Abu Dhabi (USD $ Checkout).
                   </p>
                 </div>
               </div>
@@ -2018,7 +2418,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Add New Grand Prix Event
+                Add New Event
               </h3>
               <button onClick={() => setIsAddingEvent(false)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
@@ -2032,18 +2432,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   <input
                     type="text"
                     required
-                    placeholder="Formula 1 Hungarian Grand Prix 2026"
+                    placeholder="Formula 1 Etihad Airways Abu Dhabi Grand Prix 2026"
                     value={eventForm.name}
                     onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Circuit Name</label>
+                  <label className="block text-[#64748B] font-bold mb-1">Venue / Circuit Name</label>
                   <input
                     type="text"
                     required
-                    placeholder="Hungaroring"
+                    placeholder="Yas Marina Circuit"
                     value={eventForm.circuit}
                     onChange={(e) => setEventForm({ ...eventForm, circuit: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
@@ -2057,7 +2457,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   <input
                     type="text"
                     required
-                    placeholder="Budapest, Hungary"
+                    placeholder="Yas Island, Abu Dhabi"
                     value={eventForm.location}
                     onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
@@ -2068,7 +2468,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   <input
                     type="text"
                     required
-                    placeholder="Hungary"
+                    placeholder="United Arab Emirates"
                     value={eventForm.country}
                     onChange={(e) => setEventForm({ ...eventForm, country: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
@@ -2173,6 +2573,68 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 )}
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-[#64748B] font-bold">
+                  Venue / Circuit Map Image (Optional · Cloudinary)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
+                    {uploadingField === 'add_event_venue_map' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{uploadingField === 'add_event_venue_map' ? 'Uploading...' : 'Upload Venue / Circuit Map'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_venue_map', (url) => {
+                          setEventForm((prev) => ({ ...prev, circuitMapSvg: url }));
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://res.cloudinary.com/... (Venue or Circuit Map URL)"
+                    value={eventForm.circuitMapSvg || ''}
+                    onChange={(e) => setEventForm({ ...eventForm, circuitMapSvg: e.target.value })}
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                  {eventForm.circuitMapSvg && (
+                    <button
+                      type="button"
+                      onClick={() => setEventForm({ ...eventForm, circuitMapSvg: '' })}
+                      className="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg font-bold text-xs cursor-pointer shrink-0"
+                      title="Remove Venue Map"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {eventForm.circuitMapSvg && !eventForm.circuitMapSvg.startsWith('blob:') && (
+                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
+                    <img
+                      src={eventForm.circuitMapSvg}
+                      alt="Venue / Circuit Map preview"
+                      className="w-20 h-14 object-contain bg-white rounded border border-[#E2E8F0] p-1"
+                    />
+                    <div className="text-[11px] text-[#475569] truncate">
+                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
+                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
+                        <span>Venue / Circuit Map Preview</span>
+                      </div>
+                      <div className="truncate max-w-sm">{eventForm.circuitMapSvg}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-[#64748B] font-bold mb-1">Description</label>
                 <textarea
@@ -2224,7 +2686,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Edit Grand Prix: {editingEvent.name}
+                Edit Event: {editingEvent.name}
               </h3>
               <button onClick={() => setEditingEvent(null)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
@@ -2244,7 +2706,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   />
                 </div>
                 <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Circuit Name</label>
+                  <label className="block text-[#64748B] font-bold mb-1">Venue / Circuit Name</label>
                   <input
                     type="text"
                     required
@@ -2344,6 +2806,68 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 )}
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-[#64748B] font-bold">
+                  Venue / Circuit Map Image (Optional · Cloudinary)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
+                    {uploadingField === 'edit_event_venue_map' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{uploadingField === 'edit_event_venue_map' ? 'Uploading...' : 'Upload Venue / Circuit Map'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_venue_map', (url) => {
+                          setEditingEvent((prev) => (prev ? { ...prev, circuitMapSvg: url } : prev));
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://res.cloudinary.com/... (Venue or Circuit Map URL)"
+                    value={editingEvent.circuitMapSvg || ''}
+                    onChange={(e) => setEditingEvent({ ...editingEvent, circuitMapSvg: e.target.value })}
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                  {editingEvent.circuitMapSvg && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingEvent({ ...editingEvent, circuitMapSvg: '' })}
+                      className="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg font-bold text-xs cursor-pointer shrink-0"
+                      title="Remove Venue Map"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {editingEvent.circuitMapSvg && !editingEvent.circuitMapSvg.startsWith('blob:') && (
+                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
+                    <img
+                      src={editingEvent.circuitMapSvg}
+                      alt="Venue / Circuit Map preview"
+                      className="w-20 h-14 object-contain bg-white rounded border border-[#E2E8F0] p-1"
+                    />
+                    <div className="text-[11px] text-[#475569] truncate">
+                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
+                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
+                        <span>Venue / Circuit Map Preview</span>
+                      </div>
+                      <div className="truncate max-w-sm">{editingEvent.circuitMapSvg}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-[#64748B] font-bold mb-1">Description</label>
                 <textarea
@@ -2417,17 +2941,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Grand Prix Event</label>
+                  <label className="block text-[#64748B] font-bold mb-1">Event</label>
                   <select
-                    value={ticketForm.eventId}
+                    value={ticketForm.eventId || events[0]?.id || 'abu-dhabi-grand-prix'}
                     onChange={(e) => setTicketForm({ ...ticketForm, eventId: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
                   >
-                    {events.map((evt) => (
-                      <option key={evt.id} value={evt.id}>
-                        {evt.name}
-                      </option>
-                    ))}
+                    {events.length > 0 ? (
+                      events.map((evt) => (
+                        <option key={evt.id} value={evt.id}>
+                          {evt.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="abu-dhabi-grand-prix">Abu Dhabi Grand Prix &amp; After-Race Concerts</option>
+                    )}
                   </select>
                 </div>
 
@@ -2435,32 +2963,74 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   <label className="block text-[#64748B] font-bold mb-1">Category</label>
                   <select
                     value={ticketForm.category}
-                    onChange={(e) => setTicketForm({ ...ticketForm, category: e.target.value as any })}
+                    onChange={(e) => {
+                      const nextCategory = e.target.value as TicketCategory;
+                      const allowedDays = getRaceDayOptionsForCategory(nextCategory);
+                      const nextRaceDay = allowedDays.includes(ticketForm.raceDay)
+                        ? ticketForm.raceDay
+                        : (allowedDays[0] || '3-Day Package');
+                      setTicketForm({
+                        ...ticketForm,
+                        category: nextCategory,
+                        raceDay: nextRaceDay,
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {categories.length > 0 ? (
+                      categories.map((c) => (
+                        <option key={c.id} value={c.slug}>
+                          {c.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="grandstand">Grandstand</option>
+                        <option value="general_admission">General Admission</option>
+                        <option value="vip_hospitality">VIP Hospitality</option>
+                        <option value="concert">After-Race Concert</option>
+                      </>
+                    )}
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Race Day Option</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[#64748B] font-bold">Race Day Option</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetCat = categories.find((c) => c.slug === ticketForm.category);
+                        setIsAddingTicket(false);
+                        setActiveTab('categories');
+                        if (targetCat) {
+                          openEditCategoryModal(targetCat);
+                        } else {
+                          openAddCategoryModal();
+                        }
+                      }}
+                      className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                    >
+                      Edit Race Day Options
+                    </button>
+                  </div>
                   <select
                     value={ticketForm.raceDay}
-                    onChange={(e) => setTicketForm({ ...ticketForm, raceDay: e.target.value as any })}
+                    onChange={(e) => setTicketForm({ ...ticketForm, raceDay: e.target.value as RaceDayOption })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
                   >
-                    <option value="3-Day Package">3-Day Package (Fri-Sun)</option>
-                    <option value="Weekend Pass">Weekend Pass (Sat-Sun)</option>
-                    <option value="Sunday">Sunday Race Day</option>
-                    <option value="Saturday">Saturday Qualifying</option>
-                    <option value="Friday">Friday Practice</option>
-                    <option value="Thursday">Thursday Pit Walk</option>
+                    {Array.from(
+                      new Set([
+                        ...getRaceDayOptionsForCategory(ticketForm.category),
+                        ...(ticketForm.raceDay ? [ticketForm.raceDay] : []),
+                      ])
+                    ).map((dayOption) => (
+                      <option key={dayOption} value={dayOption}>
+                        {dayOption}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -2514,8 +3084,42 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     type="number"
                     required
                     value={ticketForm.availableQuantity}
-                    onChange={(e) => setTicketForm({ ...ticketForm, availableQuantity: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextAvail = Math.max(0, Number(e.target.value) || 0);
+                      setTicketForm({
+                        ...ticketForm,
+                        availableQuantity: nextAvail,
+                        capacity: Math.max(ticketForm.capacity, nextAvail),
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl items-center">
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    id="addVatIncluded"
+                    checked={ticketForm.vatIncluded ?? true}
+                    onChange={(e) => setTicketForm({ ...ticketForm, vatIncluded: e.target.checked })}
+                    className="w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
+                  />
+                  <label htmlFor="addVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
+                    VAT Included in Price
+                  </label>
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={ticketForm.vatRate ?? 5}
+                    onChange={(e) => setTicketForm({ ...ticketForm, vatRate: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   />
                 </div>
               </div>
@@ -2647,6 +3251,72 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Category</label>
+                  <select
+                    value={editingTicket.category}
+                    onChange={(e) => {
+                      const nextCategory = e.target.value as TicketCategory;
+                      const allowedDays = getRaceDayOptionsForCategory(nextCategory);
+                      const nextRaceDay = allowedDays.includes(editingTicket.raceDay)
+                        ? editingTicket.raceDay
+                        : (allowedDays[0] || editingTicket.raceDay);
+                      setEditingTicket({
+                        ...editingTicket,
+                        category: nextCategory,
+                        raceDay: nextRaceDay,
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.slug}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[#64748B] font-bold">Race Day Option</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetCat = categories.find((c) => c.slug === editingTicket.category);
+                        setEditingTicket(null);
+                        setActiveTab('categories');
+                        if (targetCat) {
+                          openEditCategoryModal(targetCat);
+                        } else {
+                          openAddCategoryModal();
+                        }
+                      }}
+                      className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                    >
+                      Edit Race Day Options
+                    </button>
+                  </div>
+                  <select
+                    value={editingTicket.raceDay}
+                    onChange={(e) => setEditingTicket({ ...editingTicket, raceDay: e.target.value as RaceDayOption })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    {Array.from(
+                      new Set([
+                        ...getRaceDayOptionsForCategory(editingTicket.category),
+                        ...(editingTicket.raceDay ? [editingTicket.raceDay] : []),
+                      ])
+                    ).map((dayOption) => (
+                      <option key={dayOption} value={dayOption}>
+                        {dayOption}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
                   <label className="block text-[#64748B] font-bold mb-1">Section / Grandstand</label>
                   <input
                     type="text"
@@ -2709,6 +3379,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     value={editingTicket.capacity}
                     onChange={(e) => setEditingTicket({ ...editingTicket, capacity: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl items-center">
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    id="editVatIncluded"
+                    checked={editingTicket.vatIncluded ?? true}
+                    onChange={(e) => setEditingTicket({ ...editingTicket, vatIncluded: e.target.checked })}
+                    className="w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
+                  />
+                  <label htmlFor="editVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
+                    VAT Included in Price
+                  </label>
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    value={editingTicket.vatRate ?? 5}
+                    onChange={(e) => setEditingTicket({ ...editingTicket, vatRate: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   />
                 </div>
               </div>
@@ -2797,8 +3494,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           MODAL: ADD CATEGORY
          ==================================================== */}
       {isAddingCategory && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-md w-full p-6 text-xs text-[#111827] shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-lg w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
                 Add Ticket Category
@@ -2821,25 +3518,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 />
               </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Slug Identifier</label>
-                <input
-                  type="text"
-                  placeholder="e.g. grandstand"
-                  value={categoryForm.slug}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, slug: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Slug Identifier</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. grandstand"
+                    value={categoryForm.slug}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, slug: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Badge Theme Color</label>
-                <input
-                  type="text"
-                  value={categoryForm.badgeColor}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, badgeColor: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-mono"
-                />
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Badge Theme Color</label>
+                  <input
+                    type="text"
+                    value={categoryForm.badgeColor}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, badgeColor: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-mono"
+                  />
+                </div>
               </div>
 
               <div>
@@ -2850,6 +3549,105 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                 />
+              </div>
+
+              {/* Editable Race Day Options for this Category */}
+              <div className="p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Race Day Options for This Category ({categoryForm.raceDayOptions.length})
+                    </label>
+                    <p className="text-[11px] text-[#64748B]">
+                      Edit, add, or remove Race Day Options shown when creating tickets in this category.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCategoryForm({
+                        ...categoryForm,
+                        raceDayOptions: [...raceDayOptions],
+                      })
+                    }
+                    className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                  >
+                    Reset List
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                  {categoryForm.raceDayOptions.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const updated = [...categoryForm.raceDayOptions];
+                          updated[idx] = e.target.value;
+                          setCategoryForm({ ...categoryForm, raceDayOptions: updated });
+                        }}
+                        className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs font-medium text-[#0B1F3A]"
+                      />
+                      <button
+                        type="button"
+                        title="Remove option"
+                        onClick={() => {
+                          if (categoryForm.raceDayOptions.length <= 1) return;
+                          setCategoryForm({
+                            ...categoryForm,
+                            raceDayOptions: categoryForm.raceDayOptions.filter((_, i) => i !== idx),
+                          });
+                        }}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Friday...)"
+                    value={newCategoryRaceDayInput}
+                    onChange={(e) => setNewCategoryRaceDayInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = newCategoryRaceDayInput.trim();
+                        if (!val) return;
+                        if (!categoryForm.raceDayOptions.includes(val)) {
+                          setCategoryForm({
+                            ...categoryForm,
+                            raceDayOptions: [...categoryForm.raceDayOptions, val],
+                          });
+                        }
+                        setNewCategoryRaceDayInput('');
+                      }
+                    }}
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newCategoryRaceDayInput.trim();
+                      if (!val) return;
+                      if (!categoryForm.raceDayOptions.includes(val)) {
+                        setCategoryForm({
+                          ...categoryForm,
+                          raceDayOptions: [...categoryForm.raceDayOptions, val],
+                        });
+                      }
+                      setNewCategoryRaceDayInput('');
+                    }}
+                    className="px-3 py-1.5 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -2876,8 +3674,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           MODAL: EDIT CATEGORY
          ==================================================== */}
       {editingCategory && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-md w-full p-6 text-xs text-[#111827] shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-lg w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
                 Edit Category: {editingCategory.name}
@@ -2902,7 +3700,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <div>
                 <label className="block text-[#64748B] font-bold mb-1">Description</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={editingCategory.description}
                   onChange={(e) => setEditingCategory({ ...editingCategory, description: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
@@ -2917,6 +3715,108 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   onChange={(e) => setEditingCategory({ ...editingCategory, badgeColor: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-mono"
                 />
+              </div>
+
+              {/* Editable Race Day Options for this Category */}
+              <div className="p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Race Day Options ({(editingCategory.raceDayOptions || raceDayOptions).length})
+                    </label>
+                    <p className="text-[11px] text-[#64748B]">
+                      Edit, add, or remove Race Day Options available for tickets in this category.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingCategory({
+                        ...editingCategory,
+                        raceDayOptions: [...DEFAULT_RACE_DAY_OPTIONS],
+                      })
+                    }
+                    className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                  {(editingCategory.raceDayOptions || raceDayOptions).map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
+                          currentList[idx] = e.target.value;
+                          setEditingCategory({ ...editingCategory, raceDayOptions: currentList });
+                        }}
+                        className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs font-medium text-[#0B1F3A]"
+                      />
+                      <button
+                        type="button"
+                        title="Remove option"
+                        onClick={() => {
+                          const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
+                          if (currentList.length <= 1) return;
+                          setEditingCategory({
+                            ...editingCategory,
+                            raceDayOptions: currentList.filter((_, i) => i !== idx),
+                          });
+                        }}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Sunday...)"
+                    value={editCategoryRaceDayInput}
+                    onChange={(e) => setEditCategoryRaceDayInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = editCategoryRaceDayInput.trim();
+                        if (!val) return;
+                        const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
+                        if (!currentList.includes(val)) {
+                          setEditingCategory({
+                            ...editingCategory,
+                            raceDayOptions: [...currentList, val],
+                          });
+                        }
+                        setEditCategoryRaceDayInput('');
+                      }
+                    }}
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = editCategoryRaceDayInput.trim();
+                      if (!val) return;
+                      const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
+                      if (!currentList.includes(val)) {
+                        setEditingCategory({
+                          ...editingCategory,
+                          raceDayOptions: [...currentList, val],
+                        });
+                      }
+                      setEditCategoryRaceDayInput('');
+                    }}
+                    className="px-3 py-1.5 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -2999,7 +3899,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <input
                   type="text"
                   required
-                  placeholder="Important Notice: Hungarian Grand Prix 2026 Weekend Schedule (Budapest)"
+                  placeholder="Important Notice: Abu Dhabi Grand Prix 2026 & Yasalam After-Race Concerts Schedule"
                   value={emailForm.subject}
                   onChange={(e) => setEmailForm({ ...emailForm, subject: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-semibold"
@@ -3011,7 +3911,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <textarea
                   rows={5}
                   required
-                  placeholder="Dear valued attendee, your official Hungaroring Budapest covered grandstand pass is confirmed..."
+                  placeholder="Dear valued attendee, your official Yas Marina Circuit Abu Dhabi Grand Prix & Yasalam After-Race Concert pass is confirmed..."
                   value={emailForm.bodyText}
                   onChange={(e) => setEmailForm({ ...emailForm, bodyText: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs leading-relaxed"
@@ -3264,6 +4164,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <p className="text-xs text-[#64748B] leading-relaxed">
                 {selectedEventDetails.description}
               </p>
+
+              {selectedEventDetails.circuitMapSvg && (
+                <div className="p-3 bg-[#F5F7FA] rounded-xl border border-[#E2E8F0] space-y-2">
+                  <span className="text-[10px] font-bold text-[#0B1F3A] uppercase tracking-wider block">
+                    Venue / Circuit Map
+                  </span>
+                  <div className="bg-white border border-[#E2E8F0] rounded-lg p-2 max-h-56 overflow-hidden flex items-center justify-center">
+                    <img
+                      src={selectedEventDetails.circuitMapSvg}
+                      alt={`${selectedEventDetails.circuit} Venue / Circuit Map`}
+                      className="max-h-52 w-auto object-contain"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end pt-3 border-t border-[#E2E8F0]">
                 <button

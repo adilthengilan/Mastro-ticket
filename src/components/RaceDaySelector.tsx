@@ -16,28 +16,28 @@ export const RaceDaySelector: React.FC<RaceDaySelectorProps> = ({ selectedDay, o
     {
       id: 'Weekend Pass',
       label: 'Full Weekend',
-      date: 'Jul 24–26',
+      date: 'Dec 04–06',
       tag: 'Most Popular'
     },
     {
       id: 'Sunday',
       label: 'Sunday Race',
-      date: 'Jul 26 (Final)'
+      date: 'Dec 06 (Final)'
     },
     {
       id: 'Saturday',
       label: 'Saturday Qualifying',
-      date: 'Jul 25'
+      date: 'Dec 05'
     },
     {
       id: 'Friday',
       label: 'Friday Practice',
-      date: 'Jul 24'
+      date: 'Dec 04'
     },
     {
       id: 'Thursday',
       label: 'Thursday Pit Walk',
-      date: 'Jul 23'
+      date: 'Dec 03'
     }
   ];
 
@@ -46,7 +46,7 @@ export const RaceDaySelector: React.FC<RaceDaySelectorProps> = ({ selectedDay, o
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3">
         <div>
           <div className="text-[10px] font-bold text-[#163A63] uppercase tracking-wider mb-0.5">
-            HUNGARORING · BUDAPEST CIRCUIT TIMETABLE
+            YAS MARINA CIRCUIT · ABU DHABI GRAND PRIX &amp; AFTER-RACE CONCERTS TIMETABLE
           </div>
           <h2 className="font-sports font-black text-xl sm:text-2xl text-[#0B1F3A] uppercase tracking-wide">
             Select Your Race Session

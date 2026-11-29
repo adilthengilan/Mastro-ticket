@@ -14,6 +14,7 @@ import {
   AlertCircle,
   ShieldCheck,
   SlidersHorizontal,
+  Maximize2,
   X,
 } from 'lucide-react';
 
@@ -91,6 +92,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
   const [isReserving, setIsReserving] = useState<boolean>(false);
   const [stockAlert, setStockAlert] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const [isVenueMapModalOpen, setIsVenueMapModalOpen] = useState<boolean>(false);
 
   // Reset booking context cleanly when switching to a different event
   useEffect(() => {
@@ -388,55 +390,33 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent" />
 
         <div className="absolute bottom-6 left-0 right-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-white/95 rounded text-[10px] font-bold text-[#0B1F3A] mb-2 shadow-xs">
-                <span>{event.flag}</span>
-                <span>ROUND {event.round}</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[#123B67] font-bold">OFFICIAL FORMULA 1 CALENDAR</span>
-              </div>
-              <h1 className="font-sports font-black text-3xl sm:text-5xl text-white tracking-tight uppercase drop-shadow-xs">
-                {event.name}
-              </h1>
-              <p className="text-xs text-slate-200 mt-0.5 font-mono tracking-wider">
-                {event.officialTitle}
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-slate-200">
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-white" />
-                  <span>{event.dates}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-white" />
-                  <span>
-                    {event.circuit}, {event.location}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-slate-300" />
-                  <span>Timezone: {event.timezone}</span>
-                </div>
-              </div>
+          <div>
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-white/95 rounded text-[10px] font-bold text-[#0B1F3A] mb-2 shadow-xs">
+              <span>{event.flag}</span>
+              <span>ROUND {event.round}</span>
+              <span className="text-slate-300">·</span>
+              <span className="text-[#123B67] font-bold">OFFICIAL FORMULA 1 CALENDAR</span>
             </div>
-
-            {/* Circuit Quick Stats Strip */}
-            <div className="bg-white/95 border border-[#E2E8F0] rounded-lg p-3.5 text-xs space-y-1 shrink-0 shadow-sm text-[#111827]">
-              <div className="flex justify-between gap-6 text-[#64748B]">
-                <span>Lap Distance:</span>
-                <strong className="text-[#111827] font-mono">{event.lapDistance}</strong>
+            <h1 className="font-sports font-black text-3xl sm:text-5xl text-white tracking-tight uppercase drop-shadow-xs">
+              {event.name}
+            </h1>
+            <p className="text-xs text-slate-200 mt-0.5 font-mono tracking-wider">
+              {event.officialTitle}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-slate-200">
+              <div className="flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-white" />
+                <span>{event.dates}</span>
               </div>
-              <div className="flex justify-between gap-6 text-[#64748B]">
-                <span>Race Distance:</span>
-                <strong className="text-[#111827] font-mono">
-                  {event.numberOfLaps} laps ({event.raceDistance})
-                </strong>
+              <div className="flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-white" />
+                <span>
+                  {event.circuit}, {event.location}
+                </span>
               </div>
-              <div className="flex justify-between gap-6 text-[#64748B]">
-                <span>Lap Record:</span>
-                <strong className="text-[#111827] font-mono">
-                  {event.lapRecord.time} ({event.lapRecord.driver})
-                </strong>
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-slate-300" />
+                <span>Timezone: {event.timezone}</span>
               </div>
             </div>
           </div>
@@ -867,52 +847,42 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
               </ol>
             </div>
 
-            {/* Event Schedule */}
-            {event.schedule && event.schedule.length > 0 && (
-              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs">
-                <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#123B67]" />
-                  <span>Race Weekend Schedule</span>
-                </h3>
-
-                <div className="space-y-3">
-                  {event.schedule.map((daySchedule, idx) => (
-                    <div
-                      key={idx}
-                      className="border-b border-[#E2E8F0] pb-2.5 last:border-b-0 last:pb-0"
-                    >
-                      <div className="flex items-center justify-between text-xs font-bold text-[#111827] mb-1">
-                        <span className="text-[#123B67] uppercase tracking-wide">
-                          {daySchedule.day}
-                        </span>
-                        <span className="text-[#64748B] font-mono text-[11px]">
-                          {daySchedule.date}
-                        </span>
-                      </div>
-
-                      <div className="space-y-1 text-xs text-[#475569]">
-                        {daySchedule.sessions.map((sess, sIdx) => (
-                          <div key={sIdx} className="flex items-center justify-between">
-                            <span className="truncate pr-2">{sess.name}</span>
-                            <span className="font-mono text-[#64748B] shrink-0 text-[10px]">
-                              {sess.time}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            {/* Venue Map Box under Protected Live Booking */}
+            <div
+              onClick={() => event.circuitMapSvg && setIsVenueMapModalOpen(true)}
+              className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs text-[#111827] cursor-pointer group"
+              title="Click to view Venue / Circuit Map"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-[#0B1F3A] uppercase mb-3">
+                <span className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#123B67]" />
+                  Venue Map
+                </span>
+                {event.circuitMapSvg && (
+                  <span className="text-[#123B67] group-hover:underline text-xs">Enlarge →</span>
+                )}
               </div>
-            )}
-
-            {/* Need Help? Box */}
+              <div className="h-44 bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] overflow-hidden flex items-center justify-center p-2">
+                {event.circuitMapSvg ? (
+                  <img
+                    src={event.circuitMapSvg}
+                    alt={`${event.circuit} Venue Map`}
+                    className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-200"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="text-xs text-[#64748B] text-center px-4">
+                    No venue map uploaded yet (Configure in Admin Panel)
+                  </div>
+                )}
+              </div>
+            </div>
             <div className="bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-5 text-center shadow-xs">
               <h4 className="font-sports font-bold text-base text-[#0B1F3A] uppercase tracking-wide mb-1">
                 Need Help with Grandstands?
               </h4>
               <p className="text-xs text-[#64748B] mb-3.5 font-sans">
-                Our Budapest concierge desk is on hand to assist with group bookings, VIP hospitality suites, and paddock access.
+                Our Abu Dhabi Grand Prix concierge desk is on hand to assist with Yas Marina grandstand bookings, Yasalam After-Race Concerts, VIP hospitality suites, and paddock access.
               </p>
               <button
                 type="button"
@@ -1087,6 +1057,50 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Venue / Circuit Map Lightbox Modal */}
+      {isVenueMapModalOpen && event.circuitMapSvg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/80 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsVenueMapModalOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-4xl bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl overflow-hidden text-[#111827] max-h-[90vh] flex flex-col">
+            <div className="bg-[#0B1F3A] px-6 py-4 text-white flex items-center justify-between shrink-0">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300 block">
+                  {event.circuit} · {event.location}
+                </span>
+                <h2 className="font-sports font-black text-xl sm:text-2xl uppercase tracking-tight">
+                  Venue / Circuit Map
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVenueMapModalOpen(false)}
+                className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Close Venue Map"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 bg-[#F8FAFC] overflow-auto flex-1 flex items-center justify-center">
+              <img
+                src={event.circuitMapSvg}
+                alt={`${event.circuit} Venue / Circuit Map`}
+                className="max-h-[72vh] w-auto object-contain rounded-lg border border-[#E2E8F0] bg-white p-2 shadow-xs"
+                referrerPolicy="no-referrer"
+              />
             </div>
           </div>
         </div>

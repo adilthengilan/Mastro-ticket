@@ -27,6 +27,162 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/avif',
 ]);
 
+// Held strictly in JS memory (never written to localStorage or sessionStorage)
+let inMemoryAdminToken: string | null = null;
+let inMemoryAdminEmail: string | null = null;
+
+export function getInMemoryAdminToken(): string | null {
+  return inMemoryAdminToken;
+}
+
+export function getInMemoryAdminEmail(): string | null {
+  return inMemoryAdminEmail;
+}
+
+export function setInMemoryAdminSession(token: string | null, email: string | null): void {
+  inMemoryAdminToken = token;
+  inMemoryAdminEmail = email;
+}
+
+export interface AdminAuthServerStatus {
+  configured: boolean;
+  requiresClaim: boolean;
+  defaultEmail: string;
+  authenticated: boolean;
+  adminEmail: string | null;
+}
+
+export async function checkAdminAuthStatus(): Promise<AdminAuthServerStatus> {
+  try {
+    const headers: Record<string, string> = {};
+    if (inMemoryAdminToken) {
+      headers.Authorization = `Bearer ${inMemoryAdminToken}`;
+    }
+    const res = await fetch('/api/admin/auth/status', { headers });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        configured: Boolean(data?.configured),
+        requiresClaim: Boolean(data?.requiresClaim),
+        defaultEmail: typeof data?.defaultEmail === 'string' ? data.defaultEmail : 'adminWebapp@mastrotickets.co',
+        authenticated: Boolean(data?.authenticated),
+        adminEmail: typeof data?.adminEmail === 'string' ? data.adminEmail : null,
+      };
+    }
+  } catch {
+    // Fallback if server status route is unreachable
+  }
+  return {
+    configured: false,
+    requiresClaim: true,
+    defaultEmail: 'adminWebapp@mastrotickets.co',
+    authenticated: Boolean(inMemoryAdminToken),
+    adminEmail: inMemoryAdminEmail,
+  };
+}
+
+export async function claimAdminCredentialsOnServer(
+  email: string,
+  password: string
+): Promise<{ success: boolean; message: string; adminEmail?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    const data = await res.json();
+    if (res.ok && data?.success && typeof data?.token === 'string') {
+      setInMemoryAdminSession(data.token, data.adminEmail || email.trim());
+      return {
+        success: true,
+        message: data.message || 'Admin password claimed and verified on the server.',
+        adminEmail: data.adminEmail || email.trim(),
+      };
+    }
+    return {
+      success: false,
+      message: data?.message || 'Unable to claim admin credentials.',
+    };
+  } catch {
+    return {
+      success: false,
+      message: 'Network error while connecting to server admin setup.',
+    };
+  }
+}
+
+export async function loginAdminWithServer(
+  email: string,
+  password: string
+): Promise<{
+  success: boolean;
+  requiresClaim?: boolean;
+  message: string;
+  adminEmail?: string;
+}> {
+  try {
+    const res = await fetch('/api/admin/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    const data = await res.json();
+    if (res.ok && data?.success && typeof data?.token === 'string') {
+      setInMemoryAdminSession(data.token, data.adminEmail || email.trim());
+      return {
+        success: true,
+        message: data.message || 'Authenticated with server-verified admin session.',
+        adminEmail: data.adminEmail || email.trim(),
+      };
+    }
+    return {
+      success: false,
+      requiresClaim: Boolean(data?.requiresClaim || res.status === 428),
+      message: data?.message || 'Invalid administrator email or password.',
+    };
+  } catch {
+    return {
+      success: false,
+      message: 'Unable to reach server authentication endpoint.',
+    };
+  }
+}
+
+export async function exchangeFirebaseTokenForAdminSession(
+  idToken: string
+): Promise<{ success: boolean; adminEmail?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/firebase-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    const data = await res.json();
+    if (res.ok && data?.success && typeof data?.token === 'string') {
+      setInMemoryAdminSession(data.token, data.adminEmail || null);
+      return { success: true, adminEmail: data.adminEmail };
+    }
+  } catch {
+    // Non-fatal
+  }
+  return { success: false };
+}
+
+export async function logoutAdminServerSession(): Promise<void> {
+  const token = inMemoryAdminToken;
+  setInMemoryAdminSession(null, null);
+  if (!token) return;
+  try {
+    await fetch('/api/admin/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Ignore network errors during logout
+  }
+}
+
 export function validateImageFile(file: File): string | null {
   if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
     return 'Unsupported image format. Please upload a JPG, PNG, WebP, or AVIF image.';
@@ -77,8 +233,13 @@ export async function uploadImageToCloudinary(
   formData.append('folder', folder);
 
   try {
+    const headers: Record<string, string> = {};
+    if (inMemoryAdminToken) {
+      headers.Authorization = `Bearer ${inMemoryAdminToken}`;
+    }
     const response = await fetch('/api/uploads/cloudinary', {
       method: 'POST',
+      headers,
       body: formData,
     });
 

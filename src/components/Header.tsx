@@ -28,9 +28,9 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, navigate, onOpenSea
   const cartItemCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
   const navLinks = [
-    { label: 'Grand Prix', path: '/races' },
-    { label: 'Race Calendar', path: '/races/hungarian-grand-prix-2026' },
-    { label: 'Concerts', path: '/#concerts' },
+    { label: 'Events', path: '/races' },
+    { label: 'Abu Dhabi GP', path: '/races/abu-dhabi-grand-prix-2026' },
+    { label: 'After-Race Concerts', path: '/#concerts' },
     { label: 'Premium Experiences', path: '/#premium' },
     { label: 'Verify Pass', path: '/ticket-enquiry' }
   ];
@@ -102,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, navigate, onOpenSea
             <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center relative">
               <input
                 type="text"
-                placeholder="Search Grand Prix..."
+                placeholder="Search events..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-40 xl:w-52 pl-8 pr-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-full text-xs text-[#111827] placeholder-[#64748B] focus:border-[#0B1F3A] focus:outline-none focus:bg-white transition-all"
@@ -218,16 +218,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, navigate, onOpenSea
                       <span>Verify Pass Authenticity</span>
                     </button>
 
-                    <button
-                      onClick={() => {
-                        navigate('/admin');
-                        setAccountMenuOpen(false);
-                      }}
-                      className="w-full text-left px-4 py-2 text-[#123B67] hover:bg-[#F5F7FA] font-semibold transition-colors flex items-center gap-2 cursor-pointer"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#123B67]" />
-                      <span>Admin Operations Portal</span>
-                    </button>
+
 
                     {isAuthenticated && (
                       <button
@@ -336,16 +327,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, navigate, onOpenSea
                 <Ticket className="w-4 h-4 text-[#123B67]" />
                 <span>{isAuthenticated ? 'My Bookings & E-Tickets' : 'Guest Orders & Account'}</span>
               </button>
-              <button
-                onClick={() => {
-                  navigate('/admin');
-                  setMobileMenuOpen(false);
-                }}
-                className="flex items-center gap-3 py-2.5 px-3 rounded text-[#123B67] bg-[#F5F7FA]"
-              >
-                <ShieldCheck className="w-4 h-4 text-[#123B67]" />
-                <span className="font-semibold">Admin Operations Portal</span>
-              </button>
+
 
               {isAuthenticated && (
                 <button

@@ -12,28 +12,45 @@ import {
  * Firebase Web SDK configuration for MastroTickets (`mastro-tickets`).
  * Supports optional VITE_FIREBASE_* environment overrides.
  */
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyCEyl3_p-3aOXFGfqI_nFmMvVPFn3reADk',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'mastro-tickets.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'mastro-tickets',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'mastro-tickets.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '666809364882',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:666809364882:web:3aa19e7e7a450b13f2914b',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-5FTBLF079K',
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCEyl3_p-3aOXFGfqI_nFmMvVPFn3reADk',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'mastro-tickets.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'mastro-tickets',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'mastro-tickets.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '666809364882',
+  appId: env.VITE_FIREBASE_APP_ID || '1:666809364882:web:3aa19e7e7a450b13f2914b',
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || 'G-5FTBLF079K',
 };
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-const configuredDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID;
+const configuredDatabaseId = env.VITE_FIREBASE_DATABASE_ID;
 
 function createFirestoreInstance(): Firestore {
   try {
     return configuredDatabaseId
-      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, configuredDatabaseId)
-      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+      ? initializeFirestore(app, { experimentalForceLongPolling: true }, configuredDatabaseId)
+      : initializeFirestore(app, { experimentalForceLongPolling: true });
   } catch {
     return configuredDatabaseId ? getFirestore(app, configuredDatabaseId) : getFirestore(app);
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event?.reason;
+    const name = reason?.name || '';
+    const message = typeof reason?.message === 'string' ? reason.message : String(reason || '');
+    if (
+      name === 'AbortError' ||
+      message.includes('signal is aborted without reason') ||
+      message.includes('The user aborted a request')
+    ) {
+      event.preventDefault();
+    }
+  });
 }
 
 export const db = createFirestoreInstance();

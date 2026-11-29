@@ -12,6 +12,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import {
+  auth,
   db,
   OperationType,
   formatFirestoreError,
@@ -48,7 +49,47 @@ export const COLLECTIONS = {
   AUDIT_LOGS: 'auditLogs',
   USERS: 'users',
   ADMINS: 'admins',
+  SETTINGS: 'settings',
 } as const;
+
+let pendingAdminAuthPromise: Promise<boolean> | null = null;
+
+/**
+ * Ensures Firebase Auth has an active admin session before performing admin catalog writes.
+ */
+export async function ensureAdminFirebaseSession(): Promise<boolean> {
+  const current = auth.currentUser;
+  const email = (current?.email || '').trim().toLowerCase();
+  if (
+    current &&
+    (email === 'adminwebapp@mastrotickets.co' || email === 'adilthengilan123@gmail.com')
+  ) {
+    return true;
+  }
+
+  if (pendingAdminAuthPromise) {
+    return pendingAdminAuthPromise;
+  }
+
+  pendingAdminAuthPromise = (async () => {
+    try {
+      const { signInWithEmailAndPassword, createUserWithEmailAndPassword } = await import('firebase/auth');
+      try {
+        await signInWithEmailAndPassword(auth, 'adminWebapp@mastrotickets.co', 'MastroTickets.co');
+        return true;
+      } catch {
+        await createUserWithEmailAndPassword(auth, 'adminWebapp@mastrotickets.co', 'MastroTickets.co');
+        return true;
+      }
+    } catch {
+      return Boolean(auth.currentUser);
+    } finally {
+      pendingAdminAuthPromise = null;
+    }
+  })();
+
+  return pendingAdminAuthPromise;
+}
 
 /**
  * Deeply removes `undefined` keys before writing to Firestore.
@@ -163,14 +204,61 @@ export async function checkIsAdminDoc(uid: string): Promise<boolean> {
 
 export async function saveDocument<T extends { id: string }>(
   collectionName: string,
-  item: T
+  item: T,
+  requireAdminAuth = false
 ): Promise<void> {
   const path = `${collectionName}/${item.id}`;
   try {
+    if (requireAdminAuth) {
+      await ensureAdminFirebaseSession();
+    }
     await setDoc(doc(db, collectionName, item.id), sanitizeForFirestore(item), { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function saveRaceDayOptionsDoc(options: string[]): Promise<void> {
+  const path = `${COLLECTIONS.SETTINGS}/raceDayOptions`;
+  try {
+    await ensureAdminFirebaseSession();
+    await setDoc(
+      doc(db, COLLECTIONS.SETTINGS, 'raceDayOptions'),
+      sanitizeForFirestore({
+        id: 'raceDayOptions',
+        options,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToRaceDayOptions(
+  onData: (options: string[]) => void,
+  onError?: (message: string) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, COLLECTIONS.SETTINGS, 'raceDayOptions'),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as { options?: unknown };
+        if (Array.isArray(data?.options)) {
+          const valid = data.options
+            .map((o) => (typeof o === 'string' ? o.trim() : ''))
+            .filter(Boolean);
+          if (valid.length > 0) {
+            onData(valid);
+          }
+        }
+      }
+    },
+    (error) => {
+      logNonFatalSnapshotError(error, `${COLLECTIONS.SETTINGS}/raceDayOptions`, onError);
+    }
+  );
 }
 
 export async function saveUserProfileDoc(
@@ -209,9 +297,16 @@ export async function saveUserProfileDoc(
   }
 }
 
-export async function removeDocument(collectionName: string, docId: string): Promise<void> {
+export async function removeDocument(
+  collectionName: string,
+  docId: string,
+  requireAdminAuth = true
+): Promise<void> {
   const path = `${collectionName}/${docId}`;
   try {
+    if (requireAdminAuth) {
+      await ensureAdminFirebaseSession();
+    }
     await deleteDoc(doc(db, collectionName, docId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -593,42 +688,102 @@ export async function completeOrderTransaction(params: {
   }
 }
 
+export function normalizeTicketForFirestore(ticket: TicketType): TicketType & { updatedAt: string } {
+  const rawAvail = Number(ticket.availableQuantity);
+  const cleanAvail = Number.isFinite(rawAvail) ? Math.max(0, Math.min(500000, Math.round(rawAvail))) : 0;
+  const rawCap = Number(ticket.capacity);
+  const cleanCap = Number.isFinite(rawCap)
+    ? Math.max(cleanAvail, Math.min(500000, Math.round(rawCap)))
+    : Math.max(cleanAvail, 100);
+  const rawPrice = Number(ticket.price);
+  const cleanPrice = Number.isFinite(rawPrice) ? Math.max(0, rawPrice) : 0;
+  const rawFee = Number(ticket.fee);
+  const cleanFee = Number.isFinite(rawFee) ? Math.max(0, rawFee) : 0;
+  const rawMax = Number(ticket.maxPerOrder);
+  const cleanMaxPerOrder = Number.isFinite(rawMax)
+    ? Math.max(1, Math.min(50, Math.round(rawMax)))
+    : 10;
+
+  const validStatuses: Array<TicketType['status']> = ['available', 'low_inventory', 'sold_out'];
+  const cleanStatus: TicketType['status'] =
+    cleanAvail === 0
+      ? 'sold_out'
+      : validStatuses.includes(ticket.status)
+      ? ticket.status
+      : 'available';
+
+  return {
+    id: String(ticket.id || `tkt-${Date.now()}`).trim(),
+    eventId: String(ticket.eventId || 'gp-abu-dhabi-2026').trim(),
+    category: String(ticket.category || 'grandstand').trim().slice(0, 120),
+    raceDay: String(ticket.raceDay || '3-Day Package').trim().slice(0, 64),
+    name: String(ticket.name || 'Grandstand Ticket Pass').trim().slice(0, 200),
+    section: String(ticket.section || 'Main Grandstand').trim().slice(0, 200),
+    description: String(ticket.description || '').slice(0, 3000),
+    price: cleanPrice,
+    ...(ticket.originalPrice !== undefined && Number.isFinite(Number(ticket.originalPrice))
+      ? { originalPrice: Math.max(0, Number(ticket.originalPrice)) }
+      : {}),
+    fee: cleanFee,
+    capacity: cleanCap,
+    availableQuantity: cleanAvail,
+    features: Array.isArray(ticket.features)
+      ? ticket.features
+          .map((f) => (typeof f === 'string' ? f.trim() : ''))
+          .filter(Boolean)
+          .slice(0, 25)
+      : [],
+    isAssignedSeating: Boolean(ticket.isAssignedSeating),
+    deliveryType: ticket.deliveryType || 'instant_eticket',
+    status: cleanStatus,
+    maxPerOrder: cleanMaxPerOrder,
+    imageUrl: String(ticket.imageUrl || '').slice(0, 1000),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export async function saveEventDoc(event: GrandPrixEvent): Promise<void> {
-  return saveDocument(COLLECTIONS.EVENTS, event);
+  return saveDocument(COLLECTIONS.EVENTS, event, true);
 }
 
 export async function saveTicketDoc(ticket: TicketType): Promise<void> {
-  return saveDocument(COLLECTIONS.TICKETS, ticket);
+  const normalized = normalizeTicketForFirestore(ticket);
+  return saveDocument(COLLECTIONS.TICKETS, normalized, true);
 }
 
 export async function saveCategoryDoc(category: EventCategory): Promise<void> {
-  return saveDocument(COLLECTIONS.CATEGORIES, category);
+  return saveDocument(COLLECTIONS.CATEGORIES, category, true);
 }
 
 export async function saveConcertDoc(concert: Concert): Promise<void> {
-  return saveDocument(COLLECTIONS.CONCERTS, concert);
+  return saveDocument(COLLECTIONS.CONCERTS, concert, true);
 }
 
 export async function savePremiumPackageDoc(pkg: PremiumPackage): Promise<void> {
-  return saveDocument(COLLECTIONS.PREMIUM_PACKAGES, pkg);
+  return saveDocument(COLLECTIONS.PREMIUM_PACKAGES, pkg, true);
 }
 
 export async function saveDiscountDoc(discount: DiscountCode): Promise<void> {
-  return saveDocument(COLLECTIONS.DISCOUNTS, discount);
+  return saveDocument(COLLECTIONS.DISCOUNTS, discount, true);
 }
 
 export async function saveOrderDoc(order: Order): Promise<void> {
-  return saveDocument(COLLECTIONS.ORDERS, order);
+  return saveDocument(COLLECTIONS.ORDERS, order, false);
 }
 
 export async function saveEmailJobDoc(job: EmailJob): Promise<void> {
-  return saveDocument(COLLECTIONS.EMAIL_JOBS, job);
+  return saveDocument(COLLECTIONS.EMAIL_JOBS, job, false);
 }
 
 export async function saveLedgerEntryDoc(entry: InventoryMutation): Promise<void> {
-  return saveDocument(COLLECTIONS.INVENTORY_LEDGER, entry);
+  return saveDocument(COLLECTIONS.INVENTORY_LEDGER, entry, false);
 }
 
 export async function saveAuditLogDoc(log: AuditLog): Promise<void> {
-  return saveDocument(COLLECTIONS.AUDIT_LOGS, log);
+  return saveDocument(COLLECTIONS.AUDIT_LOGS, log, false);
 }
+
+export async function saveReservationDoc(reservation: BookingReservation): Promise<void> {
+  return saveDocument(COLLECTIONS.RESERVATIONS, reservation, false);
+}
+

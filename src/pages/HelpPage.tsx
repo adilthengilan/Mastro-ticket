@@ -13,16 +13,16 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
 
   const faqs = [
     {
-      q: 'How and when will I receive my Hungarian Grand Prix tickets?',
-      a: 'All tickets issued by Mastrotickets are verified electronic passes delivered via Mobile Ticket Transfer or secure 2D barcoded e-tickets. Upon payment verification, your order confirmation and delivery instructions are sent to your email and accessible in your customer portal for entry at the Hungaroring in Budapest, Hungary.'
+      q: 'How and when will I receive my Abu Dhabi Grand Prix & After-Race Concert tickets?',
+      a: 'All tickets issued by Mastrotickets are verified electronic passes delivered via Mobile Ticket Transfer or secure 2D barcoded e-tickets. Upon payment verification, your order confirmation and delivery instructions are sent to your email and accessible in your customer portal for entry at Yas Marina Circuit and Etihad Park in Abu Dhabi.'
     },
     {
-      q: 'How do I get from central Budapest to the Hungaroring circuit?',
-      a: 'The Hungaroring is located in Mogyoród, approximately 20 km northeast of Budapest city center. Dedicated Formula 1 shuttle buses run throughout race weekend, and the H8 HÉV suburban railway connects Örs vezér tere directly to Kerepes and Szilasliget stations near the circuit.'
+      q: 'How do I get to Yas Marina Circuit and the Yasalam After-Race Concerts?',
+      a: 'Yas Marina Circuit is located on Yas Island, Abu Dhabi, approximately 15 minutes from Zayed International Airport and 30 minutes from downtown Abu Dhabi. Complimentary Yas Express circular shuttle buses connect all grandstands with Etihad Park for the Yasalam After-Race Concerts throughout race weekend.'
     },
     {
-      q: 'What is included with 3-Day Weekend Passes and Hospitality packages?',
-      a: '3-Day Weekend Passes grant full Friday Practice, Saturday Qualifying, and Sunday Grand Prix entry to your chosen grandstand or general admission area, plus access to the Hungaroring F1 Fanzone and weekend entertainment.'
+      q: 'What is included with 3-Day Weekend Passes, After-Race Concerts, and Hospitality packages?',
+      a: '3-Day Weekend Passes grant full Friday Practice, Saturday Qualifying, and Sunday Grand Prix entry to your chosen grandstand or Abu Dhabi Hill, plus access to the F1 Fanzone, Oasis entertainment areas, and corresponding Yasalam After-Race Concerts at Etihad Park.'
     },
     {
       q: 'Are multiple tickets booked together guaranteed to be seated side-by-side?',
@@ -34,7 +34,7 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
     },
     {
       q: 'Which payment methods and currencies are accepted?',
-      a: 'You can complete your order securely using Visa, Mastercard, Apple Pay, or Google Pay via Stripe encrypted checkout with instant confirmation.'
+      a: 'You can complete your order securely using Visa, Mastercard, Apple Pay, or Google Pay via Stripe encrypted checkout in USD ($) with instant confirmation.'
     }
   ];
 
@@ -55,13 +55,13 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
         <div className="text-center mb-12">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 bg-white border border-[#E2E8F0] rounded-full text-xs font-bold text-[#123B67] uppercase mb-3 shadow-2xs">
             <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-            <span>BUDAPEST, HUNGARY · SUPPORT & FAQ</span>
+            <span>ABU DHABI GRAND PRIX & AFTER-RACE CONCERTS · SUPPORT & FAQ</span>
           </div>
           <h1 className="font-sports font-black text-3xl sm:text-5xl text-[#0B1F3A] uppercase tracking-tight">
             How Can We <span className="text-[#123B67]">Assist You?</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#64748B] mt-2 max-w-lg mx-auto">
-            Find answers regarding Hungaroring grandstands in Budapest, Hungary, VIP hospitality, circuit transfers, and mobile ticket delivery.
+            Find answers regarding Yas Marina Circuit grandstands in Abu Dhabi, Yasalam After-Race Concerts, VIP hospitality, and mobile ticket delivery.
           </p>
         </div>
 
@@ -104,16 +104,16 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8 shadow-xs">
           <div>
             <h3 className="font-sports font-black text-xl text-[#0B1F3A] uppercase tracking-wide mb-2">
-              Budapest, Hungary Concierge Desk
+              MastroTickets Concierge Desk
             </h3>
             <p className="text-xs text-[#64748B] mb-6 leading-relaxed">
-              Our dedicated Budapest customer concierge is on hand to assist with Hungaroring grandstand allocations, Paddock Club™ suites, group bookings, and circuit transfers in Hungary.
+              Headquartered in Budapest, Hungary, our dedicated customer concierge desk assists with Yas Marina Circuit grandstand allocations, Yasalam After-Race Concert upgrades, Paddock Club™ suites, and group bookings for the Abu Dhabi Grand Prix.
             </p>
 
             <div className="space-y-3 text-xs text-[#475569]">
               <div className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-[#123B67] shrink-0 mt-0.5" />
-                <span>Hungaroring · Budapest, Hungary</span>
+                <span>Budapest, Hungary (Corporate Office)</span>
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-4 h-4 text-[#123B67] shrink-0" />
@@ -135,11 +135,11 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
                   onChange={(e) => setContactSubject(e.target.value)}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
                 >
-                  <option value="General Inquiry">General Hungarian GP Inquiry</option>
-                  <option value="Seating & Grandstands">Hungaroring Grandstand Seating</option>
+                  <option value="General Inquiry">General Abu Dhabi GP Inquiry</option>
+                  <option value="Seating & Grandstands">Yas Marina Grandstand Seating</option>
                   <option value="VIP Paddock Club">Formula 1 Paddock Club™</option>
-                  <option value="VIP Hospitality">Budapest VIP Suite Hospitality</option>
-                  <option value="Concerts & Transfers">Budapest Concerts & Circuit Transfers</option>
+                  <option value="VIP Hospitality">Yas Marina VIP Suite Hospitality</option>
+                  <option value="Concerts & Transfers">Yasalam After-Race Concerts & Transfers</option>
                 </select>
               </div>
 
@@ -148,7 +148,7 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
                 <textarea
                   rows={4}
                   required
-                  placeholder="How can our Budapest race concierge help you today?..."
+                  placeholder="How can our Abu Dhabi Grand Prix & After-Race Concerts concierge help you today?..."
                   value={contactMessage}
                   onChange={(e) => setContactMessage(e.target.value)}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] focus:border-[#123B67] focus:outline-none"
@@ -165,7 +165,7 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
               {submitted && (
                 <div className="p-2.5 bg-[#15803D]/10 border border-[#15803D]/20 rounded-lg text-xs text-[#15803D] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Message sent! Our Budapest concierge will reply within 30 minutes.</span>
+                  <span>Message sent! Our concierge team will reply within 30 minutes.</span>
                 </div>
               )}
             </form>

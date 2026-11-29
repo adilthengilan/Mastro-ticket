@@ -389,14 +389,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({ navigate, initialTab =
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center space-y-3 shadow-xs">
                 <p className="text-sm text-[#475569] font-medium">No bookings linked to this account yet.</p>
                 <p className="text-xs text-[#64748B]">
-                  Browse upcoming Formula 1 races or verify your email if you previously checked out as a guest.
+                  Browse upcoming events or verify your email if you previously checked out as a guest.
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate('/races')}
                   className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
                 >
-                  Browse Grand Prix Events
+                  Browse Events
                 </button>
               </div>
             ) : (

@@ -32,13 +32,13 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             </button>
             
             <p className="text-xs text-[#94A3B8] leading-relaxed max-w-sm">
-              Official ticketing and motorsport hospitality specialist based in Budapest, Hungary for Formula 1 championships, covered grandstands at the Hungaroring, post-race concerts, and VIP paddock access.
+              Official ticketing and motorsport hospitality specialist headquartered in Budapest, Hungary for the Formula 1 Abu Dhabi Grand Prix at Yas Marina Circuit, Yasalam After-Race Concerts, and VIP paddock access.
             </p>
 
             <div className="pt-1 text-xs text-[#94A3B8] space-y-2">
               <p className="flex items-center gap-2">
                 <MapPin className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-                <span>Hungaroring · Budapest, Hungary</span>
+                <span>Budapest, Hungary (Corporate Office)</span>
               </p>
               <p className="flex items-center gap-2">
                 <Mail className="w-3.5 h-3.5 text-slate-300 shrink-0" />
@@ -58,8 +58,8 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             </h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <button onClick={() => navigate('/races/hungarian-grand-prix-2026')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Hungarian Grand Prix (Budapest)
+                <button onClick={() => navigate('/races/abu-dhabi-grand-prix-2026')} className="hover:text-white transition-colors cursor-pointer text-left">
+                  Abu Dhabi Grand Prix (Yas Marina)
                 </button>
               </li>
               <li>
@@ -98,7 +98,7 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             <ul className="space-y-2 text-xs">
               <li>
                 <button onClick={() => navigate('/#concerts')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Budapest After-Race Concerts
+                  Yasalam After-Race Concerts
                 </button>
               </li>
               <li>
@@ -113,12 +113,12 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
               </li>
               <li>
                 <button onClick={() => navigate('/#premium')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Hungaroring Super Gold VIP
+                  Yas Marina VIP Hospitality
                 </button>
               </li>
               <li>
                 <button onClick={() => navigate('/help')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Budapest Circuit Transfers
+                  Yas Island Circuit Transfers
                 </button>
               </li>
             </ul>
@@ -160,15 +160,7 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
                   Guest Invoices & Portal
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={() => navigate('/admin')}
-                  className="text-[#94A3B8] hover:text-white font-medium flex items-center gap-1.5 cursor-pointer text-left pt-1"
-                >
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span>Admin Operations</span>
-                </button>
-              </li>
+
             </ul>
           </div>
 
@@ -181,7 +173,7 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
           </p>
 
           <p className="text-[11px] max-w-xl text-center md:text-right leading-relaxed">
-            Legal notice: F1, FORMULA 1, GRAND PRIX, and related marks are trademarks of Formula One Licensing B.V. Mastrotickets operates from Budapest, Hungary and issues verified passes for the Hungaroring and official Formula 1 events.
+            Legal notice: F1, FORMULA 1, GRAND PRIX, and related marks are trademarks of Formula One Licensing B.V. Mastrotickets is headquartered in Budapest, Hungary and issues verified passes for the Abu Dhabi Grand Prix at Yas Marina Circuit, After-Race Concerts, and official Formula 1 events.
           </p>
         </div>
 

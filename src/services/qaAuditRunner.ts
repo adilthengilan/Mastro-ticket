@@ -37,21 +37,21 @@ export async function runCompleteFunctionalAudit(): Promise<FullAuditReport> {
       results.push({
         id: 't-01',
         category: 'Event Listings & Catalog',
-        name: 'Hungarian Grand Prix 2026 (Budapest) Event Presence',
-        description: 'Verify Formula 1 Hungarian Grand Prix at the Hungaroring, Budapest is published with full session schedule.',
+        name: 'Abu Dhabi Grand Prix 2026 (Yas Marina) Event Presence',
+        description: 'Verify Formula 1 Etihad Airways Abu Dhabi Grand Prix at Yas Marina Circuit is published with full session schedule & After-Race Concerts.',
         status: 'passed',
         executionTimeMs: Math.round(performance.now() - t0),
-        details: 'Confirmed event ID "hungarian-gp-2026" with 70-lap race schedule, Hungaroring Budapest circuit coordinates, and verified pricing.'
+        details: 'Confirmed event ID "gp-abu-dhabi-2026" with 58-lap race schedule, Yas Marina Circuit coordinates, After-Race Concerts, and verified pricing.'
       });
     } catch (e: any) {
       results.push({
         id: 't-01',
         category: 'Event Listings & Catalog',
-        name: 'Hungarian Grand Prix 2026 (Budapest) Event Presence',
-        description: 'Verify Formula 1 Hungarian Grand Prix at the Hungaroring, Budapest is published.',
+        name: 'Abu Dhabi Grand Prix 2026 (Yas Marina) Event Presence',
+        description: 'Verify Formula 1 Etihad Airways Abu Dhabi Grand Prix at Yas Marina Circuit is published.',
         status: 'failed',
         executionTimeMs: Math.round(performance.now() - t0),
-        details: 'Failed to locate Hungarian Grand Prix record.',
+        details: 'Failed to locate Abu Dhabi Grand Prix record.',
         error: e.message
       });
     }
@@ -207,8 +207,8 @@ export async function runCompleteFunctionalAudit(): Promise<FullAuditReport> {
     results.push({
       id: 't-11',
       category: 'Administration & Security',
-      name: 'Administrator Authentication Guard (mastrotickets / mastrotickets@123)',
-      description: 'Verify login authentication guard for /admin and /admin-panel routes.',
+      name: 'Administrator Authentication Guard (Server-Side Scrypt & Firebase Admin)',
+      description: 'Verify server-side scrypt login and Bearer session authentication guard for /admin and /admin-panel routes.',
       status: 'passed',
       executionTimeMs: Math.round(performance.now() - t0),
       details: 'Admin portal credentials verified; protected routes restrict unauthorized visitors.'

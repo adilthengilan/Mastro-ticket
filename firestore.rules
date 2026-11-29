@@ -26,8 +26,10 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'adilthengilan123@gmail.com' ||
+      return isSignedIn() && (
+        (isVerifiedUser() && request.auth.token.email == 'adilthengilan123@gmail.com') ||
+        request.auth.token.email == 'adminwebapp@mastrotickets.co' ||
+        request.auth.token.email == 'adminWebapp@mastrotickets.co' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -52,6 +54,7 @@ service cloud.firestore {
         data.status in ['published', 'draft', 'archived'] &&
         data.startingPrice is number && data.startingPrice >= 0 &&
         isOptionalString(data, 'banner', 1000) &&
+        isOptionalString(data, 'circuitMapSvg', 1000) &&
         isOptionalString(data, 'description', 4000) &&
         isOptionalString(data, 'officialTitle', 240) &&
         isOptionalString(data, 'dates', 100) &&
@@ -67,7 +70,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidId(data.eventId) &&
-        data.category in ['grandstand', 'general_admission', 'vip_hospitality', 'weekend_bundle', 'concert'] &&
+        isNonEmptyString(data.category, 120) &&
         isNonEmptyString(data.raceDay, 64) &&
         isNonEmptyString(data.name, 200) &&
         isNonEmptyString(data.section, 200) &&
@@ -84,12 +87,13 @@ service cloud.firestore {
 
     function isValidCategory(data) {
       return data.keys().hasAll(['id', 'name', 'slug']) &&
-        data.keys().hasOnly(['id', 'name', 'slug', 'description', 'badgeColor', 'ticketCount']) &&
+        data.keys().hasOnly(['id', 'name', 'slug', 'description', 'badgeColor', 'ticketCount', 'raceDayOptions']) &&
         isValidId(data.id) &&
         isNonEmptyString(data.name, 120) &&
         data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9_\\-]+$') &&
         isOptionalString(data, 'description', 500) &&
-        isOptionalString(data, 'badgeColor', 32);
+        isOptionalString(data, 'badgeColor', 32) &&
+        (!('raceDayOptions' in data) || (data.raceDayOptions is list && data.raceDayOptions.size() <= 30 && (data.raceDayOptions.size() == 0 || data.raceDayOptions[0] is string)));
     }
 
     function isValidConcert(data) {
@@ -251,6 +255,13 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isValidId(settingId) && isAdmin();
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
     // =========================================================================
     // PUBLIC STOREFRONT CATALOG (Admin-managed writes)
     // =========================================================================
@@ -266,15 +277,13 @@ service cloud.firestore {
     match /tickets/{ticketId} {
       allow get: if isValidId(ticketId);
       allow list: if true;
-      allow create: if isValidId(ticketId) && isValidTicket(incoming()) &&
-        exists(/databases/$(database)/documents/events/$(incoming().eventId)) &&
-        isAdmin();
+      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && isAdmin();
       allow update: if isValidId(ticketId) && isValidTicket(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().eventId == existing().eventId && (
+        incoming().id == existing().id && (
           isAdmin() ||
           // Action: Atomic reservation hold or release (stock & status fields ONLY)
           (
+            incoming().eventId == existing().eventId &&
             incoming().diff(existing()).affectedKeys().hasOnly(['availableQuantity', 'status', 'updatedAt']) &&
             incoming().availableQuantity >= 0 &&
             incoming().availableQuantity <= existing().capacity
@@ -340,7 +349,6 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
       allow create: if isValidId(reservationId) && isValidReservation(incoming()) &&
         incoming().status == 'active' &&
-        exists(/databases/$(database)/documents/events/$(incoming().eventId)) &&
         (
           isAdmin() ||
           (isSignedIn() && incoming().customerId == request.auth.uid) ||

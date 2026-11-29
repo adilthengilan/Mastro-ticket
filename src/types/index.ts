@@ -36,14 +36,36 @@ export interface GrandPrixEvent {
     sessions: {
       name: string;
       time: string;
-      type: 'practice' | 'qualifying' | 'sprint' | 'race';
+      type: 'practice' | 'qualifying' | 'sprint' | 'race' | 'concert' | 'support';
     }[];
   }[];
 }
 
-export type TicketCategory = 'general_admission' | 'grandstand' | 'weekend_bundle' | 'vip_hospitality' | 'concert';
+export type TicketCategory =
+  | 'general_admission'
+  | 'grandstand'
+  | 'weekend_bundle'
+  | 'vip_hospitality'
+  | 'concert'
+  | (string & {});
 
-export type RaceDayOption = 'Thursday' | 'Friday' | 'Saturday' | 'Sunday' | 'Weekend Pass' | '3-Day Package';
+export type RaceDayOption =
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday'
+  | 'Weekend Pass'
+  | '3-Day Package'
+  | (string & {});
+
+export const DEFAULT_RACE_DAY_OPTIONS: string[] = [
+  '3-Day Package',
+  'Weekend Pass',
+  'Sunday',
+  'Saturday',
+  'Friday',
+  'Thursday',
+];
 
 export interface TicketType {
   id: string;
@@ -64,6 +86,8 @@ export interface TicketType {
   status: 'available' | 'low_inventory' | 'sold_out';
   maxPerOrder: number;
   imageUrl?: string;
+  vatIncluded?: boolean;
+  vatRate?: number;
 }
 
 export interface Seat {
@@ -264,6 +288,7 @@ export interface EventCategory {
   description: string;
   badgeColor?: string;
   ticketCount?: number;
+  raceDayOptions?: string[];
 }
 
 export interface EmailJob {

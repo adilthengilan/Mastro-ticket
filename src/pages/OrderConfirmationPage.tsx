@@ -246,17 +246,26 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
           </div>
         )}
 
-        {/* Official E-Tickets Section */}
+        {/* Order Confirmation Receipt Section */}
         <div className="space-y-4">
+          <div className="bg-[#FEF3C7] border border-[#F59E0B]/30 rounded-xl p-4 text-xs text-[#92400E] space-y-1 shadow-xs">
+            <p className="font-bold uppercase tracking-wide">
+              Notice: This is not an official e-ticket, this is confirmation receipt only.
+            </p>
+            <p className="font-sans text-[#78350F]">
+              Official M-Ticket will receive only through the Abu Dhabi GP application as M-Ticket. MastroTickets will share that to your purchased or registered email in mastrotickets.co — use the same email to register or login the Abu Dhabi GP app.
+            </p>
+          </div>
+
           <div className="flex items-center justify-between pb-2 border-b border-[#E2E8F0]">
             <h2 className="font-sports font-black text-xl sm:text-2xl text-[#0B1F3A] uppercase tracking-wide flex items-center gap-2">
-              <span>Your Official E-Tickets</span>
+              <span>Order Confirmation Receipt</span>
               <span className="text-xs font-mono font-normal text-[#64748B]">
                 ({order.tickets.length} pass{order.tickets.length > 1 ? 'es' : ''})
               </span>
             </h2>
             <span className="text-xs text-[#64748B] hidden sm:inline">
-              Present digital barcode or printed pass at turnstiles
+              Confirmation Vouchers
             </span>
           </div>
 

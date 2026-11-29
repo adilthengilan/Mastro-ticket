@@ -35,7 +35,7 @@ export function extractOrderConfirmationDetails(
   const venue =
     firstItem?.circuit ||
     firstTicket?.circuit ||
-    'Hungaroring, Budapest';
+    'Yas Marina Circuit, Abu Dhabi';
 
   const eventDate =
     firstItem?.raceDay ||
@@ -119,7 +119,7 @@ export function buildOrderConfirmationEmailBody(details: OrderConfirmationDetail
     `Copyright © ${year} MastroTickets. All rights reserved. Privacy Policy | My Account`,
     '',
     `This email was sent by MastroTickets and may contain confidential or privileged information. If you are not the intended recipient, please delete the message, attachments, and notify the sender.`,
-    `MastroTickets · Hungaroring, Budapest, Hungary.`,
+    `MastroTickets · Corporate Headquarters: Budapest, Hungary.`,
     `Note: this address is not the Customer Service address. Any postal mail sent to this address will take a minimum of 14 days to reply, so please use our Help Centre (https://mastrotickets.co/help) or concierge@mastrotickets.co for a quicker response.`,
     `The following applies to any buyer who purchases tickets from a seller where MastroTickets acts as the seller's payment agent under our user agreement: MastroTickets is a limited payment collection agent of the seller, and your payment to us satisfies your obligation to the seller, subject to our user agreement.`,
   ].join('\n');
