@@ -9,7 +9,8 @@ export type CloudinaryFolder =
   | 'mastrotickets/events'
   | 'mastrotickets/tickets'
   | 'mastrotickets/concerts'
-  | 'mastrotickets/packages';
+  | 'mastrotickets/packages'
+  | 'mastrotickets/hero_banners';
 
 export interface CloudinaryUploadResult {
   url: string;
@@ -198,10 +199,10 @@ export async function checkCloudinaryStatus(): Promise<{
   mode: 'server_signed' | 'client_unsigned' | 'unconfigured';
 }> {
   try {
-    const res = await fetch('/api/uploads/cloudinary/status');
+    const res = await fetch('/api/cloudinary/status');
     if (res.ok) {
       const data = await res.json();
-      if (data?.configured) {
+      if (data?.configured || data?.localFallbackAvailable) {
         return { configured: true, mode: 'server_signed' };
       }
     }
@@ -227,7 +228,7 @@ export async function uploadImageToCloudinary(
     throw new Error(validationError);
   }
 
-  // 1. Primary path: signed server-side upload via Express proxy (/api/uploads/cloudinary)
+  // 1. Primary path: signed server-side upload via Express proxy (/api/cloudinary/upload)
   const formData = new FormData();
   formData.append('file', file);
   formData.append('folder', folder);
@@ -237,7 +238,7 @@ export async function uploadImageToCloudinary(
     if (inMemoryAdminToken) {
       headers.Authorization = `Bearer ${inMemoryAdminToken}`;
     }
-    const response = await fetch('/api/uploads/cloudinary', {
+    const response = await fetch('/api/cloudinary/upload', {
       method: 'POST',
       headers,
       body: formData,
@@ -246,29 +247,26 @@ export async function uploadImageToCloudinary(
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       const payload = await response.json();
-      if (response.ok && payload?.url) {
+      const resolvedUrl = payload?.secureUrl || payload?.url;
+      if (response.ok && resolvedUrl) {
         return {
-          url: payload.url,
+          url: resolvedUrl,
           publicId: payload.publicId || '',
           width: payload.width,
           height: payload.height,
           format: payload.format,
         };
       }
-      // If server explicitly responded with a real error (not 404), check unsigned fallback only when unconfigured
       if (response.status !== 404 && response.status !== 503) {
-        throw new Error(payload?.message || 'Cloudinary upload failed.');
+        throw new Error(payload?.message || 'Image upload failed.');
       }
     }
   } catch (err) {
-    // Fall through to unsigned preset only if configured, otherwise rethrow meaningful error
     const clientCloud = (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
     const clientPreset = (import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
     if (!clientCloud || !clientPreset) {
       if (err instanceof Error) throw err;
-      throw new Error(
-        'Cloudinary is not configured yet. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in environment secrets.'
-      );
+      throw new Error('Image upload failed. Please try again.');
     }
   }
 

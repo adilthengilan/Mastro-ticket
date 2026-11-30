@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useStore } from '../services/store';
-import { TicketType } from '../types';
+import { TicketType, EVENT_TYPE_LABELS } from '../types';
 import { TicketQuantityModal } from '../components/TicketQuantityModal';
 import {
   Calendar,
@@ -14,7 +14,10 @@ import {
   AlertCircle,
   ShieldCheck,
   SlidersHorizontal,
-  Maximize2,
+  ExternalLink,
+  User,
+  Sparkles,
+  Image as ImageIcon,
   X,
 } from 'lucide-react';
 
@@ -60,6 +63,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
   const {
     events,
     tickets,
+    ticketPackages,
     concerts,
     formatPrice,
     addAddonToCart,
@@ -93,6 +97,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
   const [stockAlert, setStockAlert] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [isVenueMapModalOpen, setIsVenueMapModalOpen] = useState<boolean>(false);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   // Reset booking context cleanly when switching to a different event
   useEffect(() => {
@@ -138,9 +143,25 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
   }, [event?.id, syncEventInventory]);
 
   const eventTickets = useMemo(
-    () => (event ? tickets.filter((t) => t.eventId === event.id) : []),
+    () =>
+      event
+        ? tickets
+            .filter((t) => t.eventId === event.id)
+            .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999))
+        : [],
     [tickets, event?.id]
   );
+
+  const eventPackages = useMemo(
+    () =>
+      event
+        ? ticketPackages
+            .filter((p) => !p.eventId || p.eventId === event.id)
+            .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999))
+        : [],
+    [ticketPackages, event?.id]
+  );
+
   const eventConcerts = useMemo(
     () => (event ? concerts.filter((c) => c.eventId === event.id) : []),
     [concerts, event?.id]
@@ -148,8 +169,18 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
 
   // Dynamically derive available sessions from event tickets (works for any event & session structure)
   const sessionTabs = useMemo(() => {
-    const knownOrder = ['Weekend Pass', '3-Day Package', 'Sunday', 'Saturday', 'Friday', 'Thursday'];
-    const present = Array.from(new Set(eventTickets.map((t) => t.raceDay)));
+    const knownOrder = [
+      'Full Event Pass',
+      'Weekend Pass',
+      '3-Day Package',
+      'Multi-Day Pass',
+      'Single-Day Pass',
+      'Sunday',
+      'Saturday',
+      'Friday',
+      'Thursday',
+    ];
+    const present = Array.from(new Set(eventTickets.map((t) => t.raceDay).filter(Boolean)));
     present.sort((a, b) => {
       const ia = knownOrder.indexOf(a);
       const ib = knownOrder.indexOf(b);
@@ -167,10 +198,10 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
       grandstand: 'Grandstand',
       general_admission: 'General Admission',
       vip_hospitality: 'VIP & Hospitality',
-      weekend_bundle: 'Weekend Bundle',
+      weekend_bundle: 'Multi-Day Bundle',
       concert: 'Concert Pass',
     };
-    const present = Array.from(new Set(eventTickets.map((t) => t.category)));
+    const present = Array.from(new Set(eventTickets.map((t) => t.category).filter(Boolean)));
     return [
       { id: 'all', label: 'All Categories' },
       ...present.map((cat) => ({
@@ -180,7 +211,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     ];
   }, [eventTickets]);
 
-  // Tickets matching session + category (before quantity filter) — used to compute accurate max limits & edge-case messaging
   const sessionFilteredTickets = useMemo(
     () =>
       eventTickets.filter((t) => {
@@ -191,7 +221,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     [eventTickets, selectedDayTab, selectedCategoryTab]
   );
 
-  // Max selectable quantity across actual live event inventory respecting maxPerOrder business rules
   const maxSelectableForEvent = useMemo(() => {
     if (eventTickets.length === 0) return 0;
     return eventTickets.reduce((max, t) => {
@@ -209,7 +238,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     }, 0);
   }, [sessionFilteredTickets]);
 
-  // STRICT REAL-TIME INVENTORY FILTERING: availableQuantity >= requestedQuantity
   const eligibleTickets = useMemo(() => {
     return sessionFilteredTickets.filter(
       (t) =>
@@ -219,7 +247,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     );
   }, [sessionFilteredTickets, requestedQuantity]);
 
-  // Keep confirmingTicket synced with live inventory changes while modal/panel is open
   useEffect(() => {
     if (!confirmingTicket) return;
     const liveMatch = eventTickets.find((t) => t.id === confirmingTicket.id);
@@ -246,19 +273,18 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
           No Event Found
         </h1>
         <p className="text-xs sm:text-sm text-[#64748B] mt-1.5 max-w-md font-sans">
-          This event is not currently published. Browse available Grand Prix listings or add events from the Admin Operations Portal.
+          This event is not currently published. Browse available event listings or add events from the Admin Panel.
         </p>
         <button
-          onClick={() => navigate('/races')}
+          onClick={() => navigate('/events')}
           className="mt-5 px-5 py-2.5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
         >
-          Back to Race Directory
+          Back to Events Directory
         </button>
       </div>
     );
   }
 
-  // Handler: Quantity Dialog Confirmed
   const handleConfirmQuantity = async (qty: number) => {
     setStockAlert(null);
     setRequestedQuantity(qty);
@@ -266,10 +292,8 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     setIsQuantityModalOpen(false);
     persistQuantity(event.slug, qty);
 
-    // Fetch live inventory immediately after confirming quantity
     const freshList = await syncEventInventory();
 
-    // If user previously had a category open for confirmation and increased quantity beyond its stock, clear it with clear message
     if (confirmingTicket) {
       const freshMatch =
         freshList.find((t) => t.id === confirmingTicket.id) ||
@@ -289,7 +313,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     }
   };
 
-  // Handler: Select Ticket Category -> Re-verify Live Inventory -> Open Confirm Ticket Details
   const handleSelectCategory = async (ticket: TicketType) => {
     setStockAlert(null);
     setIsValidatingSelection(true);
@@ -324,7 +347,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     }
   };
 
-  // Handler: Confirm Ticket Details -> Atomic Reservation -> Checkout
   const handleReserveAndCheckout = async () => {
     if (!confirmingTicket || isReserving) return;
     setIsReserving(true);
@@ -362,6 +384,88 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     setStockAlert(null);
   };
 
+  const detailBanner = event.detailBannerImage || event.banner || '';
+  const venueLabel = event.venueName || event.circuit || '';
+  const cityLabel = event.city || event.location || '';
+  const categoryBadgeLabel =
+    event.categoryName ||
+    (event.eventType ? EVENT_TYPE_LABELS[event.eventType] : '') ||
+    'OFFICIAL LIVE EVENT';
+
+  // Helper to collect dynamic category-specific badges/attributes for a ticket
+  const getTicketDynamicSpecs = (ticket: TicketType): Array<{ label: string; value: string }> => {
+    const specs: Array<{ label: string; value: string }> = [];
+
+    if (ticket.ticketType) {
+      specs.push({ label: 'Ticket Type', value: ticket.ticketType });
+    }
+    if (ticket.packageName) {
+      specs.push({ label: 'Package', value: ticket.packageName });
+    }
+
+    if (ticket.motorsportDetails) {
+      const m = ticket.motorsportDetails;
+      if (m.sessionType) specs.push({ label: 'Session', value: m.sessionType });
+      if (m.grandstand) specs.push({ label: 'Grandstand', value: m.grandstand });
+      if (m.seatingSection) specs.push({ label: 'Section', value: m.seatingSection });
+      if (m.seatInformation) specs.push({ label: 'Seating', value: m.seatInformation });
+      if (m.hospitalityAccess) specs.push({ label: 'Hospitality', value: m.hospitalityAccess });
+      if (m.paddockAccess) specs.push({ label: 'Paddock', value: m.paddockAccess });
+    }
+
+    if (ticket.concertDetails) {
+      const c = ticket.concertDetails;
+      if (c.artistInfo) specs.push({ label: 'Artist / Performer', value: c.artistInfo });
+      if (c.performanceDate) specs.push({ label: 'Performance Date', value: c.performanceDate });
+      if (c.performanceTime) specs.push({ label: 'Time', value: c.performanceTime });
+      if (c.seatingMode) specs.push({ label: 'Mode', value: c.seatingMode });
+      if (c.accessTier) specs.push({ label: 'Access Tier', value: c.accessTier });
+      if (c.ageRestrictions) specs.push({ label: 'Age Policy', value: c.ageRestrictions });
+    }
+
+    if (ticket.festivalDetails) {
+      const f = ticket.festivalDetails;
+      if (f.festivalDay) specs.push({ label: 'Festival Day', value: f.festivalDay });
+      if (f.passDuration) specs.push({ label: 'Duration', value: f.passDuration });
+      if (f.passTier) specs.push({ label: 'Pass Tier', value: f.passTier });
+      if (f.campingAccess) specs.push({ label: 'Camping', value: f.campingAccess });
+      if (f.fastTrackEntry) specs.push({ label: 'Entry', value: f.fastTrackEntry });
+    }
+
+    if (ticket.sportsDetails) {
+      const s = ticket.sportsDetails;
+      if (s.competition) specs.push({ label: 'Competition', value: s.competition });
+      if (s.homeTeam || s.awayTeam) {
+        specs.push({
+          label: 'Fixture',
+          value: [s.homeTeam, s.awayTeam].filter(Boolean).join(' vs '),
+        });
+      }
+      if (s.matchDate) specs.push({ label: 'Match Date', value: s.matchDate });
+      if (s.matchTime) specs.push({ label: 'Kickoff / Start', value: s.matchTime });
+      if (s.stand) specs.push({ label: 'Stand', value: s.stand });
+      if (s.row || s.seatNumber) {
+        specs.push({
+          label: 'Row / Seat',
+          value: [s.row ? `Row ${s.row}` : '', s.seatNumber ? `Seat ${s.seatNumber}` : '']
+            .filter(Boolean)
+            .join(' · '),
+        });
+      }
+      if (s.hospitalityPackage) specs.push({ label: 'Hospitality', value: s.hospitalityPackage });
+    }
+
+    if (Array.isArray(ticket.customAttributes)) {
+      ticket.customAttributes.forEach((attr) => {
+        if (attr?.label && attr?.value) {
+          specs.push({ label: attr.label, value: attr.value });
+        }
+      });
+    }
+
+    return specs;
+  };
+
   return (
     <div className="bg-[#FFFFFF] min-h-screen pb-20 text-[#111827]">
       {/* Quantity Selection Modal Dialog */}
@@ -378,46 +482,64 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
         onRefreshInventory={() => void syncEventInventory()}
       />
 
-      {/* 1. Cinematic Event Hero Banner */}
-      <div className="relative aspect-[21/9] min-h-[280px] max-h-[390px] w-full overflow-hidden bg-slate-900 border-b border-[#E2E8F0]">
-        <img
-          src={event.banner}
-          alt={event.name}
-          className="w-full h-full object-cover object-center opacity-85"
-          referrerPolicy="no-referrer"
-        />
+      {/* 1. Cinematic Event Detail Banner (strictly independent from homepage hero banners) */}
+      <div className="relative aspect-[21/9] min-h-[280px] max-h-[400px] w-full overflow-hidden bg-[#071629] border-b border-[#E2E8F0]">
+        {detailBanner ? (
+          <img
+            src={detailBanner}
+            alt={event.name}
+            className="w-full h-full object-cover object-center opacity-85"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67]" />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent" />
 
         <div className="absolute bottom-6 left-0 right-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-white/95 rounded text-[10px] font-bold text-[#0B1F3A] mb-2 shadow-xs">
-              <span>{event.flag}</span>
-              <span>ROUND {event.round}</span>
-              <span className="text-slate-300">·</span>
-              <span className="text-[#123B67] font-bold">OFFICIAL FORMULA 1 CALENDAR</span>
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-white/95 rounded text-[10px] font-bold text-[#0B1F3A] mb-2 shadow-xs uppercase tracking-wider">
+              {event.flag && <span>{event.flag}</span>}
+              <span className="text-[#123B67] font-bold">{categoryBadgeLabel}</span>
             </div>
             <h1 className="font-sports font-black text-3xl sm:text-5xl text-white tracking-tight uppercase drop-shadow-xs">
               {event.name}
             </h1>
-            <p className="text-xs text-slate-200 mt-0.5 font-mono tracking-wider">
-              {event.officialTitle}
-            </p>
+            {(event.subtitle || event.officialTitle) && (
+              <p className="text-xs sm:text-sm text-slate-200 mt-0.5 font-mono tracking-wider">
+                {event.subtitle || event.officialTitle}
+              </p>
+            )}
             <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-slate-200">
-              <div className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-white" />
-                <span>{event.dates}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-white" />
-                <span>
-                  {event.circuit}, {event.location}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-slate-300" />
-                <span>Timezone: {event.timezone}</span>
-              </div>
+              {event.dates && (
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-white" />
+                  <span>
+                    {event.dates}
+                    {event.startTime ? ` · ${event.startTime}` : ''}
+                    {event.endTime ? ` - ${event.endTime}` : ''}
+                  </span>
+                </div>
+              )}
+              {(venueLabel || cityLabel || event.country) && (
+                <div className="flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-white" />
+                  <span>{[venueLabel, cityLabel, event.country].filter(Boolean).join(', ')}</span>
+                </div>
+              )}
+              {event.timezone && (
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-slate-300" />
+                  <span>Timezone: {event.timezone}</span>
+                </div>
+              )}
+              {event.organizer && (
+                <div className="flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-slate-300" />
+                  <span>Organizer: {event.organizer}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -425,8 +547,8 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Main Content Area (Smart Filtered Tickets) */}
-          <div className="lg:col-span-8 space-y-5">
+          {/* Main Content Area (Smart Filtered Tickets & Event Details) */}
+          <div className="lg:col-span-8 space-y-6">
             {/* Active Quantity Filter Control Bar */}
             <div className="bg-[#0B1F3A] text-white rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
               <div className="flex items-center gap-3.5">
@@ -476,7 +598,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
               </div>
             </div>
 
-            {/* Live Stock Alert Banner (Insufficient Stock / Concurrent Update) */}
+            {/* Live Stock Alert Banner */}
             {stockAlert && (
               <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start justify-between gap-3 text-xs text-red-800">
                 <div className="flex items-start gap-2.5">
@@ -501,10 +623,9 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
 
             {/* Session & Category Filter Toolbar */}
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3 shadow-xs">
-              {/* Day / Session Selector Tabs */}
               <div>
                 <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1.5">
-                  Filter by Race Session:
+                  Filter by Day / Session / Pass Type:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {sessionTabs.map((day) => (
@@ -518,13 +639,12 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                           : 'bg-[#F5F7FA] border border-[#E2E8F0] text-[#111827] hover:bg-[#E2E8F0]'
                       }`}
                     >
-                      {day === 'all' ? 'All Sessions' : day}
+                      {day === 'all' ? 'All Sessions & Passes' : day}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Category Selector Tabs */}
               {categoryTabs.length > 2 && (
                 <div className="pt-2.5 border-t border-[#E2E8F0]">
                   <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block mb-1.5">
@@ -554,7 +674,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
                 <span>
-                  Available Ticket Categories ({eligibleTickets.length}) for{' '}
+                  Available Tickets ({eligibleTickets.length}) for{' '}
                   <strong className="text-[#0B1F3A] font-mono tabular-nums">
                     {requestedQuantity}
                   </strong>{' '}
@@ -638,28 +758,40 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                 <div className="space-y-4">
                   {eligibleTickets.map((ticket) => {
                     const totalForRequested = ticket.price * requestedQuantity;
-                    const imageSrc = ticket.imageUrl || event.banner;
+                    // STRICT MEDIA INDEPENDENCE: Only render ticket's own coverImage/imageUrl/packageImage, never inherit event.banner!
+                    const ticketCoverSrc =
+                      ticket.coverImage || ticket.imageUrl || ticket.packageImage || '';
                     const isLowStock = ticket.availableQuantity <= 10;
+                    const dynamicSpecs = getTicketDynamicSpecs(ticket);
+                    const vatExcluded =
+                      ticket.vatIncluded === false && Number(ticket.vatRate || 0) > 0;
+                    const vatRate = Number(ticket.vatRate || 0);
+                    const unitPriceWithVat = vatExcluded
+                      ? Number((ticket.price * (1 + vatRate / 100)).toFixed(2))
+                      : ticket.price;
 
                     return (
                       <div
                         key={ticket.id}
                         className="bg-white border border-[#E2E8F0] hover:border-[#123B67]/50 rounded-xl overflow-hidden shadow-xs transition-all flex flex-col md:flex-row"
                       >
-                        {/* Ticket Category Image */}
+                        {/* Ticket Independent Cover Image (Clean styled placeholder if none uploaded) */}
                         <div className="md:w-52 lg:w-56 shrink-0 bg-[#0B1F3A] relative overflow-hidden aspect-[16/10] md:aspect-auto">
-                          {imageSrc ? (
+                          {ticketCoverSrc ? (
                             <img
-                              src={imageSrc}
+                              src={ticketCoverSrc}
                               alt={ticket.name}
                               className="w-full h-full object-cover object-center"
                               referrerPolicy="no-referrer"
                             />
                           ) : (
-                            <div className="w-full h-full min-h-[150px] flex flex-col items-center justify-center bg-gradient-to-br from-[#0B1F3A] to-[#123B67] text-white p-4 text-center">
+                            <div className="w-full h-full min-h-[160px] flex flex-col items-center justify-center bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67] text-white p-4 text-center">
                               <Ticket className="w-7 h-7 text-sky-300 mb-1.5" />
                               <span className="font-sports text-sm uppercase tracking-wider font-bold">
-                                {ticket.raceDay}
+                                {ticket.ticketType || ticket.raceDay}
+                              </span>
+                              <span className="text-[10px] text-slate-300 mt-0.5">
+                                {ticket.section}
                               </span>
                             </div>
                           )}
@@ -668,13 +800,21 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                           </div>
                         </div>
 
-                        {/* Middle: Ticket Category Info & Available Inventory */}
+                        {/* Middle: Ticket Info, Dynamic Category Fields, Features & Benefits */}
                         <div className="p-5 flex-1 flex flex-col justify-between gap-3">
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[11px] font-bold text-[#123B67] uppercase tracking-wider">
                                 {ticket.category.replace(/_/g, ' ')}
                               </span>
+                              {ticket.ticketType && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="text-[11px] font-semibold text-[#0B1F3A] uppercase">
+                                    {ticket.ticketType}
+                                  </span>
+                                </>
+                              )}
                               <span className="text-slate-300">·</span>
                               <span
                                 className={`text-xs font-mono font-bold tabular-nums ${
@@ -692,6 +832,12 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                               {ticket.name}
                             </h3>
 
+                            {ticket.shortDescription && (
+                              <p className="text-xs font-medium text-[#111827] font-sans">
+                                {ticket.shortDescription}
+                              </p>
+                            )}
+
                             <p className="text-xs text-[#64748B] flex items-start gap-1.5 font-sans">
                               <MapPin className="w-3.5 h-3.5 text-[#123B67] shrink-0 mt-0.5" />
                               <span>
@@ -702,12 +848,32 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                               </span>
                             </p>
 
+                            {/* Dynamic Category-Specific Metadata Grid */}
+                            {dynamicSpecs.length > 0 && (
+                              <div className="pt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                {dynamicSpecs.map((spec, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#64748B] block">
+                                      {spec.label}
+                                    </span>
+                                    <span className="font-semibold text-[#0B1F3A] truncate block">
+                                      {spec.value}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Ticket Features List */}
                             {ticket.features && ticket.features.length > 0 && (
                               <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                {ticket.features.slice(0, 4).map((f, i) => (
+                                {ticket.features.map((f, i) => (
                                   <div
                                     key={i}
-                                    className="flex items-center gap-1 text-[11px] text-[#64748B]"
+                                    className="flex items-center gap-1 text-[11px] text-[#475569]"
                                   >
                                     <Check className="w-3 h-3 text-[#15803D] shrink-0" />
                                     <span>{f}</span>
@@ -715,10 +881,43 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                                 ))}
                               </div>
                             )}
+
+                            {/* Ticket Benefits List */}
+                            {ticket.benefits && ticket.benefits.length > 0 && (
+                              <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                {ticket.benefits.map((b, i) => (
+                                  <div
+                                    key={i}
+                                    className="flex items-center gap-1 text-[11px] text-[#123B67] font-medium"
+                                  >
+                                    <Sparkles className="w-3 h-3 text-[#123B67] shrink-0" />
+                                    <span>{b}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Access Info / Entry Conditions */}
+                            {(ticket.accessInfo || ticket.entryConditions) && (
+                              <div className="pt-1 text-[11px] text-[#64748B] space-y-0.5">
+                                {ticket.accessInfo && (
+                                  <p>
+                                    <strong className="text-[#0B1F3A]">Access:</strong>{' '}
+                                    {ticket.accessInfo}
+                                  </p>
+                                )}
+                                {ticket.entryConditions && (
+                                  <p>
+                                    <strong className="text-[#0B1F3A]">Entry Conditions:</strong>{' '}
+                                    {ticket.entryConditions}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        {/* Right: Unit Price, Quantity Selected, Calculated Total & Select CTA */}
+                        {/* Right: Unit Price, VAT Info, Quantity Selected, Calculated Total & Select CTA */}
                         <div className="p-5 md:w-64 shrink-0 bg-[#F8FAFC] border-t md:border-t-0 md:border-l border-[#E2E8F0] flex flex-col justify-between gap-4">
                           <div className="space-y-2">
                             <div className="flex items-baseline justify-between md:block md:text-right">
@@ -728,6 +927,15 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                               <span className="font-mono font-bold text-base text-[#111827] tabular-nums">
                                 {formatPrice(ticket.price)}
                               </span>
+                              {vatExcluded ? (
+                                <span className="block text-[10px] text-[#B45309] font-mono">
+                                  +{vatRate}% VAT ({formatPrice(unitPriceWithVat)} incl. VAT)
+                                </span>
+                              ) : (
+                                <span className="block text-[10px] text-[#15803D] font-sans">
+                                  VAT Included
+                                </span>
+                              )}
                             </div>
 
                             <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-xs md:text-right">
@@ -742,11 +950,16 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                                   Total:
                                 </span>
                                 <span className="font-mono font-black text-xl text-[#0B1F3A] tabular-nums">
-                                  {formatPrice(totalForRequested)}
+                                  {formatPrice(
+                                    vatExcluded
+                                      ? unitPriceWithVat * requestedQuantity
+                                      : totalForRequested
+                                  )}
                                 </span>
                               </div>
                               <p className="text-[10px] text-[#64748B] font-mono">
-                                {requestedQuantity} × {formatPrice(ticket.price)}
+                                {requestedQuantity} ×{' '}
+                                {formatPrice(vatExcluded ? unitPriceWithVat : ticket.price)}
                               </p>
                             </div>
                           </div>
@@ -758,7 +971,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             className="w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                           >
                             <span>
-                              {isValidatingSelection ? 'Verifying Stock...' : 'Select Category'}
+                              {isValidatingSelection ? 'Verifying Stock...' : 'Select Ticket'}
                             </span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -770,15 +983,76 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
               )}
             </div>
 
+            {/* Configurable Ticket Packages Showcase (if configured for this event) */}
+            {eventPackages.length > 0 && (
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs space-y-4">
+                <div>
+                  <div className="text-[10px] font-bold text-[#123B67] uppercase tracking-wider">
+                    OFFICIAL HOSPITALITY & TIER PACKAGES
+                  </div>
+                  <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide">
+                    Available Ticket Packages
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {eventPackages.map((pkg) => (
+                    <div
+                      key={pkg.id}
+                      className="border border-[#E2E8F0] rounded-xl overflow-hidden bg-[#F8FAFC] flex flex-col justify-between"
+                    >
+                      {pkg.imageUrl && (
+                        <div className="aspect-[16/9] w-full bg-[#0B1F3A] overflow-hidden">
+                          <img
+                            src={pkg.imageUrl}
+                            alt={pkg.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                      )}
+                      <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <h4 className="font-sports font-bold text-lg text-[#0B1F3A] uppercase">
+                              {pkg.name}
+                            </h4>
+                            <span className="font-mono font-bold text-sm text-[#123B67]">
+                              {formatPrice(pkg.price)}
+                            </span>
+                          </div>
+                          {pkg.description && (
+                            <p className="text-xs text-[#64748B] font-sans">{pkg.description}</p>
+                          )}
+                          {pkg.features && pkg.features.length > 0 && (
+                            <div className="pt-1 space-y-1">
+                              {pkg.features.map((feat, i) => (
+                                <div
+                                  key={i}
+                                  className="flex items-center gap-1.5 text-[11px] text-[#475569]"
+                                >
+                                  <Check className="w-3 h-3 text-[#15803D] shrink-0" />
+                                  <span>{feat}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Concerts & Upgrades Add-on Bar */}
             {eventConcerts.length > 0 && (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#163A63] uppercase mb-1">
                   <Music className="w-3.5 h-3.5" />
-                  <span>After-Race Trackside Concerts</span>
+                  <span>Live Performance Add-Ons</span>
                 </div>
                 <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide mb-3">
-                  Enhance Your Weekend with After-Race Concert Passes
+                  Enhance Your Experience with Concert Passes
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -809,9 +1083,61 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                 </div>
               </div>
             )}
+
+            {/* Event Description & Overview Section (only rendered when description or shortDescription exists) */}
+            {(event.shortDescription || event.description) && (
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 shadow-xs space-y-3">
+                <div className="text-[10px] font-bold text-[#123B67] uppercase tracking-wider">
+                  ABOUT THIS EVENT
+                </div>
+                <h3 className="font-sports font-bold text-2xl text-[#0B1F3A] uppercase tracking-wide">
+                  {event.name} — Event Overview
+                </h3>
+                {event.shortDescription && (
+                  <p className="text-sm font-semibold text-[#111827] font-sans leading-relaxed">
+                    {event.shortDescription}
+                  </p>
+                )}
+                {event.description && (
+                  <p className="text-xs sm:text-sm text-[#475569] font-sans leading-relaxed whitespace-pre-line">
+                    {event.description}
+                  </p>
+                )}
+              </div>
+            )}
+
+
+            {/* Event Gallery Section (only rendered when galleryImages exist) */}
+            {Array.isArray(event.galleryImages) && event.galleryImages.filter(Boolean).length > 0 && (
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 sm:p-6 shadow-xs space-y-4">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#123B67]" />
+                  <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide">
+                    Event Photo Gallery
+                  </h3>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {event.galleryImages.filter(Boolean).map((imgUrl, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setLightboxImage(imgUrl)}
+                      className="aspect-[16/10] rounded-lg overflow-hidden border border-[#E2E8F0] bg-[#0B1F3A] group cursor-pointer"
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`${event.name} gallery ${idx + 1}`}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        referrerPolicy="no-referrer"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Sidebar: Weekend Schedule & Concierge */}
+          {/* Sidebar: Protected Live Booking, Location & Venue Details, Venue Map & Concierge */}
           <div className="lg:col-span-4 space-y-4">
             {/* Booking Steps Guide */}
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs">
@@ -825,7 +1151,10 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     1
                   </span>
                   <span>
-                    <strong className="text-[#111827]">Quantity Selected ({requestedQuantity})</strong> — Only categories with live stock are displayed.
+                    <strong className="text-[#111827]">
+                      Quantity Selected ({requestedQuantity})
+                    </strong>{' '}
+                    — Only categories with live stock are displayed.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -833,7 +1162,8 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     2
                   </span>
                   <span>
-                    <strong className="text-[#111827]">Confirm Details & Hold</strong> — Stock is atomically locked for 10 minutes upon confirmation.
+                    <strong className="text-[#111827]">Confirm Details & Hold</strong> — Stock is
+                    atomically locked for 10 minutes upon confirmation.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -841,48 +1171,77 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     3
                   </span>
                   <span>
-                    <strong className="text-[#111827]">Verified Checkout</strong> — Instant confirmation & Mobile Ticket Transfer email.
+                    <strong className="text-[#111827]">Verified Checkout</strong> — Instant
+                    confirmation & Mobile Ticket Transfer email.
                   </span>
                 </li>
               </ol>
             </div>
 
-            {/* Venue Map Box under Protected Live Booking */}
-            <div
-              onClick={() => event.circuitMapSvg && setIsVenueMapModalOpen(true)}
-              className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs text-[#111827] cursor-pointer group"
-              title="Click to view Venue / Circuit Map"
-            >
-              <div className="flex items-center justify-between text-xs font-bold text-[#0B1F3A] uppercase mb-3">
-                <span className="flex items-center gap-2">
+            {/* Venue & Location Information Card */}
+            {(venueLabel || cityLabel || event.country || event.fullAddress || event.googleMapsUrl) && (
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs space-y-2.5 text-xs">
+                <div className="flex items-center gap-2 font-bold text-[#0B1F3A] uppercase">
                   <MapPin className="w-4 h-4 text-[#123B67]" />
-                  Venue Map
-                </span>
-                {event.circuitMapSvg && (
-                  <span className="text-[#123B67] group-hover:underline text-xs">Enlarge →</span>
+                  <span>Venue & Location</span>
+                </div>
+                {venueLabel && (
+                  <div className="font-bold text-sm text-[#111827]">{venueLabel}</div>
+                )}
+                {(cityLabel || event.country) && (
+                  <div className="text-[#475569]">
+                    {[cityLabel, event.country].filter(Boolean).join(', ')}
+                  </div>
+                )}
+                {event.fullAddress && (
+                  <div className="text-[#64748B] leading-relaxed">{event.fullAddress}</div>
+                )}
+                {event.googleMapsUrl && (
+                  <a
+                    href={event.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[#123B67] hover:underline font-semibold pt-1"
+                  >
+                    <span>Open in Google Maps</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 )}
               </div>
-              <div className="h-44 bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] overflow-hidden flex items-center justify-center p-2">
-                {event.circuitMapSvg ? (
+            )}
+
+            {/* Venue / Seating Map Box */}
+            {event.circuitMapSvg && (
+              <div
+                onClick={() => setIsVenueMapModalOpen(true)}
+                className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-xs text-[#111827] cursor-pointer group"
+                title="Click to enlarge Venue Map"
+              >
+                <div className="flex items-center justify-between text-xs font-bold text-[#0B1F3A] uppercase mb-3">
+                  <span className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-[#123B67]" />
+                    Venue / Seating Map
+                  </span>
+                  <span className="text-[#123B67] group-hover:underline text-xs">Enlarge →</span>
+                </div>
+                <div className="h-44 bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] overflow-hidden flex items-center justify-center p-2">
                   <img
                     src={event.circuitMapSvg}
-                    alt={`${event.circuit} Venue Map`}
+                    alt={`${venueLabel || event.name} Venue Map`}
                     className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-200"
                     referrerPolicy="no-referrer"
                   />
-                ) : (
-                  <div className="text-xs text-[#64748B] text-center px-4">
-                    No venue map uploaded yet (Configure in Admin Panel)
-                  </div>
-                )}
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Concierge Support Box */}
             <div className="bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-5 text-center shadow-xs">
               <h4 className="font-sports font-bold text-base text-[#0B1F3A] uppercase tracking-wide mb-1">
-                Need Help with Grandstands?
+                Need Assistance with Bookings?
               </h4>
               <p className="text-xs text-[#64748B] mb-3.5 font-sans">
-                Our Abu Dhabi Grand Prix concierge desk is on hand to assist with Yas Marina grandstand bookings, Yasalam After-Race Concerts, VIP hospitality suites, and paddock access.
+                Our MastroTickets concierge desk is available to assist with group allocations, VIP hospitality packages, and mobile ticket transfers.
               </p>
               <button
                 type="button"
@@ -934,15 +1293,25 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
             </div>
 
             <div className="p-6 space-y-5">
-              {/* Ticket visual summary */}
+              {/* Ticket visual summary (strictly uses ticket's own image or styled badge) */}
               <div className="flex gap-4 items-start bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5">
-                <div className="w-24 h-20 rounded-lg overflow-hidden bg-[#0B1F3A] shrink-0">
-                  <img
-                    src={confirmingTicket.imageUrl || event.banner}
-                    alt={confirmingTicket.name}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
+                <div className="w-24 h-20 rounded-lg overflow-hidden bg-[#0B1F3A] shrink-0 flex items-center justify-center">
+                  {confirmingTicket.coverImage ||
+                  confirmingTicket.imageUrl ||
+                  confirmingTicket.packageImage ? (
+                    <img
+                      src={
+                        confirmingTicket.coverImage ||
+                        confirmingTicket.imageUrl ||
+                        confirmingTicket.packageImage
+                      }
+                      alt={confirmingTicket.name}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <Ticket className="w-7 h-7 text-sky-300" />
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#123B67]">
@@ -961,61 +1330,70 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
               </div>
 
               {/* Price & Quantity Breakdown */}
-              <div className="border border-[#E2E8F0] rounded-xl divide-y divide-[#E2E8F0] text-xs">
-                <div className="px-4 py-3 flex items-center justify-between">
-                  <span className="text-[#64748B]">Ticket Price</span>
-                  <span className="font-mono font-semibold text-[#111827] tabular-nums">
-                    {formatPrice(confirmingTicket.price)} each
-                  </span>
-                </div>
-                <div className="px-4 py-3 flex items-center justify-between">
-                  <span className="text-[#64748B]">Quantity Selected</span>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono font-bold text-[#0B1F3A] tabular-nums">
-                      {requestedQuantity} {requestedQuantity === 1 ? 'ticket' : 'tickets'}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isReserving}
-                      onClick={() => {
-                        setIsQuantityModalOpen(true);
-                      }}
-                      className="text-[11px] font-semibold text-[#123B67] hover:underline cursor-pointer"
-                    >
-                      Change
-                    </button>
-                  </div>
-                </div>
-                <div className="px-4 py-3 flex items-center justify-between">
-                  <span className="text-[#64748B]">
-                    Tickets Subtotal ({requestedQuantity} × {formatPrice(confirmingTicket.price)})
-                  </span>
-                  <span className="font-mono font-bold text-[#111827] tabular-nums">
-                    {formatPrice(confirmingTicket.price * requestedQuantity)}
-                  </span>
-                </div>
-                {confirmingTicket.fee > 0 && (
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <span className="text-[#64748B]">
-                      Service & Handling Fee ({requestedQuantity} ×{' '}
-                      {formatPrice(confirmingTicket.fee)})
-                    </span>
-                    <span className="font-mono font-semibold text-[#111827] tabular-nums">
-                      {formatPrice(confirmingTicket.fee * requestedQuantity)}
-                    </span>
-                  </div>
-                )}
-                <div className="px-4 py-3.5 bg-[#F5F7FA] flex items-baseline justify-between">
-                  <span className="font-sports font-bold text-sm text-[#0B1F3A] uppercase tracking-wide">
-                    Estimated Total (excl. VAT)
-                  </span>
-                  <span className="font-mono font-black text-xl text-[#0B1F3A] tabular-nums">
-                    {formatPrice(
-                      (confirmingTicket.price + confirmingTicket.fee) * requestedQuantity
+              {(() => {
+                const isVatExcl =
+                  confirmingTicket.vatIncluded === false &&
+                  Number(confirmingTicket.vatRate || 0) > 0;
+                const vatRate = Number(confirmingTicket.vatRate || 0);
+                const subtotal = confirmingTicket.price * requestedQuantity;
+                const vatAmount = isVatExcl
+                  ? Number(((subtotal * vatRate) / 100).toFixed(2))
+                  : 0;
+                const finalTotal = Number((subtotal + vatAmount).toFixed(2));
+
+                return (
+                  <div className="border border-[#E2E8F0] rounded-xl divide-y divide-[#E2E8F0] text-xs">
+                    <div className="px-4 py-3 flex items-center justify-between">
+                      <span className="text-[#64748B]">Ticket Price</span>
+                      <span className="font-mono font-semibold text-[#111827] tabular-nums">
+                        {formatPrice(confirmingTicket.price)} each
+                      </span>
+                    </div>
+                    <div className="px-4 py-3 flex items-center justify-between">
+                      <span className="text-[#64748B]">Quantity Selected</span>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-bold text-[#0B1F3A] tabular-nums">
+                          {requestedQuantity} {requestedQuantity === 1 ? 'ticket' : 'tickets'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isReserving}
+                          onClick={() => {
+                            setIsQuantityModalOpen(true);
+                          }}
+                          className="text-[11px] font-semibold text-[#123B67] hover:underline cursor-pointer"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    </div>
+                    <div className="px-4 py-3 flex items-center justify-between">
+                      <span className="text-[#64748B]">
+                        Tickets Subtotal ({requestedQuantity} × {formatPrice(confirmingTicket.price)})
+                      </span>
+                      <span className="font-mono font-bold text-[#111827] tabular-nums">
+                        {formatPrice(subtotal)}
+                      </span>
+                    </div>
+                    {isVatExcl && (
+                      <div className="px-4 py-3 flex items-center justify-between">
+                        <span className="text-[#64748B]">VAT ({vatRate}%)</span>
+                        <span className="font-mono font-semibold text-[#111827] tabular-nums">
+                          {formatPrice(vatAmount)}
+                        </span>
+                      </div>
                     )}
-                  </span>
-                </div>
-              </div>
+                    <div className="px-4 py-3.5 bg-[#F5F7FA] flex items-baseline justify-between">
+                      <span className="font-sports font-bold text-sm text-[#0B1F3A] uppercase tracking-wide">
+                        Total ({isVatExcl ? `incl. ${vatRate}% VAT` : 'VAT Included'})
+                      </span>
+                      <span className="font-mono font-black text-xl text-[#0B1F3A] tabular-nums">
+                        {formatPrice(finalTotal)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-start gap-2 text-[11px] text-[#475569] bg-emerald-50/70 border border-emerald-200 rounded-lg p-3">
                 <ShieldCheck className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
@@ -1078,10 +1456,10 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
             <div className="bg-[#0B1F3A] px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300 block">
-                  {event.circuit} · {event.location}
+                  {venueLabel} · {cityLabel}
                 </span>
                 <h2 className="font-sports font-black text-xl sm:text-2xl uppercase tracking-tight">
-                  Venue / Circuit Map
+                  Venue / Seating Map
                 </h2>
               </div>
               <button
@@ -1097,7 +1475,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
             <div className="p-4 sm:p-6 bg-[#F8FAFC] overflow-auto flex-1 flex items-center justify-center">
               <img
                 src={event.circuitMapSvg}
-                alt={`${event.circuit} Venue / Circuit Map`}
+                alt={`${venueLabel} Venue Map`}
                 className="max-h-[72vh] w-auto object-contain rounded-lg border border-[#E2E8F0] bg-white p-2 shadow-xs"
                 referrerPolicy="no-referrer"
               />
@@ -1105,6 +1483,34 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
           </div>
         </div>
       )}
+
+      {/* Gallery Image Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/85 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-w-4xl max-h-[85vh]">
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="absolute -top-10 right-0 p-2 text-white hover:text-slate-300 cursor-pointer"
+              aria-label="Close Gallery Image"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <img
+              src={lightboxImage}
+              alt="Event gallery preview"
+              className="max-h-[82vh] w-auto object-contain rounded-xl border border-white/20 shadow-2xl"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

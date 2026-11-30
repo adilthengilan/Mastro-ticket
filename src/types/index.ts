@@ -1,31 +1,73 @@
 export type CurrencyCode = 'USD';
 
+export type EventTypeKind =
+  | 'motorsport'
+  | 'concert'
+  | 'festival'
+  | 'sports'
+  | 'entertainment'
+  | 'conference'
+  | 'exhibition'
+  | 'other';
+
+export const EVENT_TYPE_LABELS: Record<EventTypeKind, string> = {
+  motorsport: 'Formula 1 & Motorsports',
+  concert: 'Concerts & Live Music',
+  festival: 'Music Festivals',
+  sports: 'Sports Events',
+  entertainment: 'Entertainment Shows',
+  conference: 'Conferences & Summits',
+  exhibition: 'Exhibitions & Expos',
+  other: 'Custom Event Category',
+};
+
 export interface GrandPrixEvent {
   id: string;
   slug: string;
   name: string;
-  officialTitle: string;
-  circuit: string;
-  location: string;
+  officialTitle: string; // Also serves as Event Subtitle
+  subtitle?: string;
+  eventType?: EventTypeKind;
+  categoryId?: string;
+  categoryName?: string;
+  shortDescription?: string;
+  description: string; // Full description
+  organizer?: string;
+  circuit: string; // Venue name
+  venueName?: string;
+  location: string; // City
+  city?: string;
   country: string;
   countryCode: string;
   flag: string;
+  fullAddress?: string;
+  googleMapsUrl?: string;
   dates: string;
   startDate: string;
   endDate: string;
-  round: number;
+  startTime?: string;
+  endTime?: string;
+  round?: number;
   season: number;
   timezone: string;
+  // Independent Event Media (Never auto-reused across unrelated sections)
+  thumbnailImage?: string;
+  listingImage?: string;
+  detailBannerImage?: string;
   banner: string;
+  galleryImages?: string[];
   circuitMapSvg?: string;
-  description: string;
   status: 'published' | 'draft' | 'archived';
   startingPrice: number;
   featured: boolean;
-  lapDistance: string;
-  numberOfLaps: number;
-  raceDistance: string;
-  lapRecord: {
+  displayOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  // Optional Motorsport-only circuit telemetry (hidden for non-motorsport events)
+  lapDistance?: string;
+  numberOfLaps?: number;
+  raceDistance?: string;
+  lapRecord?: {
     time: string;
     driver: string;
     year: number;
@@ -36,9 +78,44 @@ export interface GrandPrixEvent {
     sessions: {
       name: string;
       time: string;
-      type: 'practice' | 'qualifying' | 'sprint' | 'race' | 'concert' | 'support';
+      type: 'practice' | 'qualifying' | 'sprint' | 'race' | 'concert' | 'support' | (string & {});
     }[];
   }[];
+}
+
+export interface HeroBanner {
+  id: string;
+  title: string;
+  subtitle?: string;
+  promotionalText?: string;
+  ctaLabel: string;
+  ctaDestination: string;
+  associatedEventId?: string;
+  desktopImage: string;
+  mobileImage?: string;
+  displayOrder: number;
+  enabled: boolean;
+  startDate?: string;
+  endDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface TicketPackage {
+  id: string;
+  eventId?: string; // Optional: empty/all or linked to a specific event
+  name: string;
+  tier?: string;
+  description: string;
+  imageUrl?: string;
+  price: number;
+  features: string[];
+  benefits: string[];
+  availableQuantity: number;
+  status: 'available' | 'low_inventory' | 'sold_out' | 'active' | 'inactive';
+  displayOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type TicketCategory =
@@ -56,38 +133,122 @@ export type RaceDayOption =
   | 'Sunday'
   | 'Weekend Pass'
   | '3-Day Package'
+  | 'Single-Day Pass'
+  | 'Multi-Day Pass'
+  | 'Full Event Pass'
   | (string & {});
 
 export const DEFAULT_RACE_DAY_OPTIONS: string[] = [
   '3-Day Package',
   'Weekend Pass',
+  'Single-Day Pass',
+  'Multi-Day Pass',
   'Sunday',
   'Saturday',
   'Friday',
   'Thursday',
 ];
 
+export interface MotorsportTicketDetails {
+  raceWeekendDay?: string; // Thursday, Friday, Saturday, Sunday, 3-Day Package
+  sessionType?: string; // Practice, Qualifying, Sprint, Main Race, Full Weekend
+  grandstand?: string;
+  seatingSection?: string;
+  seatInformation?: string;
+  seatInfo?: string;
+  hospitalityAccess?: string;
+  paddockAccess?: string;
+  packageInclusions?: string;
+}
+
+export interface ConcertTicketDetails {
+  performanceDate?: string;
+  performanceTime?: string;
+  seatingMode?: string; // Standing, Seated, Reserved Seating, Floor / Golden Circle
+  accessTier?: string; // General Admission, VIP Access, Front Row, Backstage
+  seatingSection?: string;
+  ageRestrictions?: string;
+  entryInformation?: string;
+  artistInfo?: string;
+  packageInclusions?: string;
+}
+
+export interface FestivalTicketDetails {
+  festivalDay?: string;
+  passDuration?: string; // Single-Day Pass, Multi-Day Pass, Full Weekend Pass
+  passTier?: string; // General Admission, VIP Pass, Weekend Pass, Artist Lounge
+  campingAccess?: string;
+  fastTrackEntry?: string;
+  packageInclusions?: string;
+}
+
+export interface SportsTicketDetails {
+  matchDate?: string;
+  matchTime?: string;
+  homeTeam?: string;
+  awayTeam?: string;
+  competition?: string;
+  seatingCategory?: string;
+  stand?: string;
+  section?: string;
+  row?: string;
+  seatNumber?: string;
+  hospitalityPackage?: string;
+}
+
+export interface CustomTicketAttribute {
+  label: string;
+  value: string;
+}
+
 export interface TicketType {
   id: string;
   eventId: string;
+  eventType?: EventTypeKind;
   category: TicketCategory;
+  ticketType?: string; // Standard, General Admission, VIP, Gold, Platinum, Hospitality, Single-Day, Multi-Day
   raceDay: RaceDayOption;
   name: string;
   section: string;
-  description: string;
+  shortDescription?: string;
+  description: string; // Full description
   price: number;
   originalPrice?: number;
   fee: number;
   capacity: number;
   availableQuantity: number;
   features: string[];
+  benefits?: string[];
+  accessInfo?: string;
+  entryConditions?: string;
+  termsAndConditions?: string;
   isAssignedSeating: boolean;
-  deliveryType: 'instant_eticket' | 'official_transfer' | 'mobile_pass';
+  deliveryType: 'instant_eticket' | 'official_transfer' | 'mobile_pass' | 'mobile_qr' | 'vip_credential_pickup';
   status: 'available' | 'low_inventory' | 'sold_out';
   maxPerOrder: number;
-  imageUrl?: string;
+  // Independent Ticket Media (Never inherits event banner automatically)
+  imageUrl?: string; // Cover image
+  coverImage?: string;
+  packageImage?: string;
+  galleryImages?: string[];
+  // Optional Package Configuration
+  packageId?: string;
+  packageName?: string;
+  packageDescription?: string;
+  // Sale Schedule & Display Order
+  saleStartDate?: string;
+  saleEndDate?: string;
+  displayOrder?: number;
+  // VAT Configuration
   vatIncluded?: boolean;
   vatRate?: number;
+  // Category-Specific Dynamic Fields
+  motorsportDetails?: MotorsportTicketDetails;
+  concertDetails?: ConcertTicketDetails;
+  festivalDetails?: FestivalTicketDetails;
+  sportsDetails?: SportsTicketDetails;
+  customAttributes?: CustomTicketAttribute[];
+  updatedAt?: string;
 }
 
 export interface Seat {
@@ -121,7 +282,7 @@ export interface PremiumPackage {
   id: string;
   eventId: string;
   name: string;
-  tier: 'Champions Club' | 'Paddock Club™' | 'Turn 1 Lounge' | 'Pit Lane Walk' | 'Superyacht VIP' | 'Shams VIP Suite';
+  tier: 'Champions Club' | 'Paddock Club™' | 'Turn 1 Lounge' | 'Pit Lane Walk' | 'Superyacht VIP' | 'Shams VIP Suite' | (string & {});
   price: number;
   description: string;
   image: string;
@@ -292,9 +453,13 @@ export interface EventCategory {
   name: string;
   slug: string;
   description: string;
+  eventType?: EventTypeKind;
+  icon?: string;
   badgeColor?: string;
   ticketCount?: number;
   raceDayOptions?: string[];
+  visibleOnHomepage?: boolean;
+  displayOrder?: number;
 }
 
 export interface EmailJob {

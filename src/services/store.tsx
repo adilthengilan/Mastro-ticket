@@ -4,6 +4,8 @@ import {
   TicketType,
   Concert,
   PremiumPackage,
+  HeroBanner,
+  TicketPackage,
   CartItem,
   Order,
   DiscountCode,
@@ -44,6 +46,8 @@ import {
   saveEventDoc,
   saveTicketDoc,
   saveCategoryDoc,
+  saveHeroBannerDoc,
+  saveTicketPackageDoc,
   saveRaceDayOptionsDoc,
   saveConcertDoc,
   savePremiumPackageDoc,
@@ -116,6 +120,8 @@ interface StoreContextType {
   // Data
   events: GrandPrixEvent[];
   tickets: TicketType[];
+  heroBanners: HeroBanner[];
+  ticketPackages: TicketPackage[];
   concerts: Concert[];
   premiumPackages: PremiumPackage[];
   orders: Order[];
@@ -277,11 +283,18 @@ interface StoreContextType {
 
   // Admin & Support Actions
   updateEvent: (updated: GrandPrixEvent) => void;
-  createEvent: (newEvent: Omit<GrandPrixEvent, 'id' | 'slug'>) => GrandPrixEvent;
+  createEvent: (newEvent: Omit<GrandPrixEvent, 'id' | 'slug'> & { slug?: string }) => GrandPrixEvent;
   deleteEvent: (eventId: string) => void;
   updateTicket: (updated: TicketType) => void;
   createTicket: (newTicket: Omit<TicketType, 'id'>) => TicketType;
   deleteTicket: (ticketId: string) => void;
+  createHeroBanner: (banner: Omit<HeroBanner, 'id'>) => HeroBanner;
+  updateHeroBanner: (banner: HeroBanner) => void;
+  deleteHeroBanner: (bannerId: string) => void;
+  toggleHeroBannerEnabled: (bannerId: string) => void;
+  createTicketPackage: (pkg: Omit<TicketPackage, 'id'>) => TicketPackage;
+  updateTicketPackage: (pkg: TicketPackage) => void;
+  deleteTicketPackage: (packageId: string) => void;
   voidTicket: (ticketNumber: string, reason: string) => { success: boolean; message: string };
   reissueTicket: (ticketNumber: string, newAttendeeName?: string) => { success: boolean; message: string; newTicketNumber?: string };
   addCategory: (category: Omit<EventCategory, 'id'>) => void;
@@ -309,6 +322,8 @@ const STORAGE_KEYS = {
   EVENTS: 'mastrotickets_ad_events_v5',
   TICKETS: 'mastrotickets_ad_tickets_v5',
   CATEGORIES: 'mastrotickets_ad_categories_v5',
+  HERO_BANNERS: 'mastrotickets_ad_hero_banners_v1',
+  TICKET_PACKAGES: 'mastrotickets_ad_ticket_packages_v1',
   CONCERTS: 'mastrotickets_ad_concerts_v5',
   PACKAGES: 'mastrotickets_ad_packages_v5',
   ORDERS: 'mastrotickets_ad_orders_v5',
@@ -515,6 +530,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     )
   );
 
+  const [heroBanners, setHeroBanners] = useState<HeroBanner[]>(() =>
+    readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS).filter(
+      (b) => !deletedIdsRef.current.has(b.id)
+    )
+  );
+
+  const [ticketPackages, setTicketPackages] = useState<TicketPackage[]>(() =>
+    readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES).filter(
+      (p) => !deletedIdsRef.current.has(p.id)
+    )
+  );
+
   const [raceDayOptions, setRaceDayOptions] = useState<string[]>(() => {
     const saved = readStoredList<string>(STORAGE_KEYS.RACE_DAY_OPTIONS)
       .map((s) => (typeof s === 'string' ? s.trim() : ''))
@@ -525,6 +552,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     writeStoredList(STORAGE_KEYS.CATEGORIES, categories);
   }, [categories]);
+
+  useEffect(() => {
+    writeStoredList(STORAGE_KEYS.HERO_BANNERS, heroBanners);
+  }, [heroBanners]);
+
+  useEffect(() => {
+    writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, ticketPackages);
+  }, [ticketPackages]);
 
   useEffect(() => {
     writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, raceDayOptions);
@@ -596,6 +631,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const currentCategories = readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES).filter(
         (c) => !deletedIdsRef.current.has(c.id)
       );
+      const currentHeroBanners = readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS).filter(
+        (b) => !deletedIdsRef.current.has(b.id)
+      );
+      const currentTicketPackages = readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES).filter(
+        (p) => !deletedIdsRef.current.has(p.id)
+      );
       const currentTickets = readStoredList<TicketType>(STORAGE_KEYS.TICKETS).filter(
         (t) => !deletedIdsRef.current.has(t.id)
       );
@@ -617,6 +658,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       for (const cat of currentCategories) {
         await saveCategoryDoc(cat);
+        syncedCount++;
+      }
+      for (const banner of currentHeroBanners) {
+        await saveHeroBannerDoc(banner);
+        syncedCount++;
+      }
+      for (const tPkg of currentTicketPackages) {
+        await saveTicketPackageDoc(tPkg);
         syncedCount++;
       }
       for (const tkt of currentTickets) {
@@ -777,6 +826,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setFirestoreSyncError(null);
         },
         (msg) => setFirestoreSyncError(msg)
+      ),
+      subscribeToCollection<HeroBanner>(
+        COLLECTIONS.HERO_BANNERS,
+        (remoteItems) => {
+          setHeroBanners((prevLocal) => {
+            const storedLocal = readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              remoteItems,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            const sorted = merged.sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+            writeStoredList(STORAGE_KEYS.HERO_BANNERS, sorted);
+            missingInRemote.forEach((banner) => {
+              if (!backfilledIdsRef.current.has(`hb:${banner.id}`)) {
+                backfilledIdsRef.current.add(`hb:${banner.id}`);
+                persistFireAndForget(saveHeroBannerDoc(banner), `backfillHeroBanner:${banner.id}`);
+              }
+            });
+            return sorted;
+          });
+        }
+      ),
+      subscribeToCollection<TicketPackage>(
+        COLLECTIONS.TICKET_PACKAGES,
+        (remoteItems) => {
+          setTicketPackages((prevLocal) => {
+            const storedLocal = readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES);
+            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
+            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
+              remoteItems,
+              combinedLocal,
+              deletedIdsRef.current
+            );
+            const sorted = merged.sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+            writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, sorted);
+            missingInRemote.forEach((pkg) => {
+              if (!backfilledIdsRef.current.has(`tpkg:${pkg.id}`)) {
+                backfilledIdsRef.current.add(`tpkg:${pkg.id}`);
+                persistFireAndForget(saveTicketPackageDoc(pkg), `backfillTicketPackage:${pkg.id}`);
+              }
+            });
+            return sorted;
+          });
+        }
       ),
       subscribeToCollection<TicketType>(
         COLLECTIONS.TICKETS,
@@ -2526,14 +2621,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? 'low_inventory'
             : 'available';
 
+    const cleanCover = (input.coverImage || input.imageUrl || '').slice(0, 1000);
+
     return {
       id: input.id,
-      eventId: (input.eventId || fallbackEventId || 'abu-dhabi-grand-prix').trim(),
-      category: (input.category || 'grandstand').trim().slice(0, 120),
-      raceDay: (input.raceDay || '3-Day Package').trim().slice(0, 64),
-      name: (input.name || 'Grandstand Ticket Pass').trim().slice(0, 200),
-      section: (input.section || 'Main Grandstand').trim().slice(0, 200),
-      description: (input.description || '').slice(0, 3000),
+      eventId: (input.eventId || fallbackEventId || '').trim(),
+      ...(input.eventType ? { eventType: input.eventType } : {}),
+      category: (input.category || 'general_admission').trim().slice(0, 120),
+      ...(input.ticketType ? { ticketType: input.ticketType.trim().slice(0, 120) } : {}),
+      raceDay: (input.raceDay || 'Single-Day Pass').trim().slice(0, 64),
+      name: (input.name || 'Event Ticket Pass').trim().slice(0, 200),
+      section: (input.section || 'General Admission').trim().slice(0, 200),
+      ...(input.shortDescription !== undefined
+        ? { shortDescription: String(input.shortDescription).slice(0, 1000) }
+        : {}),
+      description: (input.description || '').slice(0, 6000),
       price: cleanPrice,
       ...(input.originalPrice !== undefined && Number.isFinite(Number(input.originalPrice))
         ? { originalPrice: Math.max(0, Number(input.originalPrice)) }
@@ -2545,37 +2647,124 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? input.features
             .map((f) => (typeof f === 'string' ? f.trim() : ''))
             .filter(Boolean)
-            .slice(0, 25)
+            .slice(0, 40)
         : [],
+      ...(Array.isArray(input.benefits)
+        ? {
+            benefits: input.benefits
+              .map((b) => (typeof b === 'string' ? b.trim() : ''))
+              .filter(Boolean)
+              .slice(0, 40),
+          }
+        : {}),
+      ...(input.accessInfo !== undefined ? { accessInfo: String(input.accessInfo).slice(0, 2000) } : {}),
+      ...(input.entryConditions !== undefined
+        ? { entryConditions: String(input.entryConditions).slice(0, 2000) }
+        : {}),
+      ...(input.termsAndConditions !== undefined
+        ? { termsAndConditions: String(input.termsAndConditions).slice(0, 4000) }
+        : {}),
       isAssignedSeating: Boolean(input.isAssignedSeating),
       deliveryType: input.deliveryType || 'instant_eticket',
       status: cleanStatus,
       maxPerOrder: cleanMaxPerOrder,
-      imageUrl: (input.imageUrl || '').slice(0, 1000),
+      imageUrl: cleanCover,
+      ...(cleanCover ? { coverImage: cleanCover } : {}),
+      ...(input.packageImage ? { packageImage: String(input.packageImage).slice(0, 1000) } : {}),
+      ...(Array.isArray(input.galleryImages)
+        ? {
+            galleryImages: input.galleryImages
+              .map((g) => (typeof g === 'string' ? g.trim() : ''))
+              .filter(Boolean)
+              .slice(0, 20),
+          }
+        : {}),
+      ...(input.packageId ? { packageId: String(input.packageId).trim() } : {}),
+      ...(input.packageName ? { packageName: String(input.packageName).trim().slice(0, 200) } : {}),
+      ...(input.packageDescription
+        ? { packageDescription: String(input.packageDescription).slice(0, 2000) }
+        : {}),
+      ...(input.saleStartDate ? { saleStartDate: String(input.saleStartDate).trim() } : {}),
+      ...(input.saleEndDate ? { saleEndDate: String(input.saleEndDate).trim() } : {}),
+      ...(input.displayOrder !== undefined && Number.isFinite(Number(input.displayOrder))
+        ? { displayOrder: Number(input.displayOrder) }
+        : {}),
+      ...(input.vatIncluded !== undefined ? { vatIncluded: Boolean(input.vatIncluded) } : {}),
+      ...(input.vatRate !== undefined && Number.isFinite(Number(input.vatRate))
+        ? { vatRate: Number(input.vatRate) }
+        : {}),
+      ...(input.motorsportDetails ? { motorsportDetails: input.motorsportDetails } : {}),
+      ...(input.concertDetails ? { concertDetails: input.concertDetails } : {}),
+      ...(input.festivalDetails ? { festivalDetails: input.festivalDetails } : {}),
+      ...(input.sportsDetails ? { sportsDetails: input.sportsDetails } : {}),
+      ...(Array.isArray(input.customAttributes)
+        ? {
+            customAttributes: input.customAttributes
+              .filter((attr) => attr && typeof attr.label === 'string' && attr.label.trim())
+              .map((attr) => ({
+                label: attr.label.trim().slice(0, 120),
+                value: String(attr.value || '').trim().slice(0, 500),
+              }))
+              .slice(0, 30),
+          }
+        : {}),
     };
   };
 
   const updateEvent = (updated: GrandPrixEvent) => {
-    deletedIdsRef.current = unmarkIdDeletedInStorage(updated.id);
+    const cleanSlug =
+      (updated.slug || updated.name || 'event')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)+/g, '') || updated.id;
+    const normalizedEvent: GrandPrixEvent = {
+      ...updated,
+      slug: cleanSlug,
+      circuit: updated.venueName || updated.circuit || '',
+      venueName: updated.venueName || updated.circuit || '',
+      location: updated.city || updated.location || '',
+      city: updated.city || updated.location || '',
+      officialTitle: updated.subtitle || updated.officialTitle || '',
+      subtitle: updated.subtitle || updated.officialTitle || '',
+      banner: updated.detailBannerImage || updated.banner || '',
+      detailBannerImage: updated.detailBannerImage || updated.banner || '',
+      updatedAt: new Date().toISOString(),
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(normalizedEvent.id);
     setEvents((prev) => {
-      const next = prev.map((e) => (e.id === updated.id ? updated : e));
+      const next = prev.map((e) => (e.id === normalizedEvent.id ? normalizedEvent : e));
       writeStoredList(STORAGE_KEYS.EVENTS, next);
       return next;
     });
-    persistFireAndForget(saveEventDoc(updated), `updateEvent:${updated.id}`);
-    addAuditLog('EVENT_UPDATED', updated.slug, `Updated details for ${updated.name}`);
+    persistFireAndForget(saveEventDoc(normalizedEvent), `updateEvent:${normalizedEvent.id}`);
+    addAuditLog('EVENT_UPDATED', normalizedEvent.slug, `Updated details for ${normalizedEvent.name}`);
   };
 
-  const createEvent = (newEventData: Omit<GrandPrixEvent, 'id' | 'slug'>): GrandPrixEvent => {
-    const slug = newEventData.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)+/g, '') || `event-${Date.now()}`;
-    const id = `gp-${Date.now()}`;
+  const createEvent = (
+    newEventData: Omit<GrandPrixEvent, 'id' | 'slug'> & { slug?: string }
+  ): GrandPrixEvent => {
+    const rawSlug = newEventData.slug?.trim() || newEventData.name || '';
+    const slug =
+      rawSlug
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)+/g, '') || `event-${Date.now()}`;
+    const id = `evt-${Date.now()}`;
+    const nowIso = new Date().toISOString();
     const newEvent: GrandPrixEvent = {
       ...newEventData,
       id,
-      slug
+      slug,
+      circuit: newEventData.venueName || newEventData.circuit || '',
+      venueName: newEventData.venueName || newEventData.circuit || '',
+      location: newEventData.city || newEventData.location || '',
+      city: newEventData.city || newEventData.location || '',
+      officialTitle: newEventData.subtitle || newEventData.officialTitle || '',
+      subtitle: newEventData.subtitle || newEventData.officialTitle || '',
+      banner: newEventData.detailBannerImage || newEventData.banner || '',
+      detailBannerImage: newEventData.detailBannerImage || newEventData.banner || '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     deletedIdsRef.current = unmarkIdDeletedInStorage(id);
     setEvents((prev) => {
@@ -2613,7 +2802,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateTicket = (updated: TicketType) => {
-    const fallbackEventId = events[0]?.id || 'abu-dhabi-grand-prix';
+    const fallbackEventId = events[0]?.id || '';
     const normalized = normalizeTicketPayload(updated, fallbackEventId);
     deletedIdsRef.current = unmarkIdDeletedInStorage(normalized.id);
     setTickets((prev) => {
@@ -2626,7 +2815,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const createTicket = (newTicketData: Omit<TicketType, 'id'>): TicketType => {
-    const targetEventId = (newTicketData.eventId || events[0]?.id || 'abu-dhabi-grand-prix').trim();
+    const targetEventId = (newTicketData.eventId || events[0]?.id || '').trim();
     const id = `tkt-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newTicket = normalizeTicketPayload(
       {
@@ -2660,6 +2849,146 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     persistFireAndForget(removeDocument(COLLECTIONS.TICKETS, ticketId), `deleteTicket:${ticketId}`);
     addAuditLog('TICKET_DELETED', ticketId, `Deleted ticket: ${ticket?.name || ticketId}`);
+  };
+
+  const createHeroBanner = (bannerData: Omit<HeroBanner, 'id'>): HeroBanner => {
+    const id = `hb-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const nowIso = new Date().toISOString();
+    const newBanner: HeroBanner = {
+      ...bannerData,
+      id,
+      title: (bannerData.title || 'Featured Event').trim(),
+      ctaLabel: (bannerData.ctaLabel || 'Book Tickets').trim(),
+      ctaDestination: (bannerData.ctaDestination || '/events').trim(),
+      desktopImage: (bannerData.desktopImage || '').trim(),
+      mobileImage: (bannerData.mobileImage || '').trim(),
+      displayOrder: Number.isFinite(Number(bannerData.displayOrder)) ? Number(bannerData.displayOrder) : 1,
+      enabled: bannerData.enabled !== undefined ? Boolean(bannerData.enabled) : true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(id);
+    setHeroBanners((prev) => {
+      const next = [...prev, newBanner].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      writeStoredList(STORAGE_KEYS.HERO_BANNERS, next);
+      return next;
+    });
+    persistFireAndForget(saveHeroBannerDoc(newBanner), `createHeroBanner:${id}`);
+    addAuditLog('HERO_BANNER_CREATED', id, `Created homepage hero banner: ${newBanner.title}`);
+    return newBanner;
+  };
+
+  const updateHeroBanner = (updated: HeroBanner) => {
+    const normalized: HeroBanner = {
+      ...updated,
+      title: (updated.title || 'Featured Event').trim(),
+      ctaLabel: (updated.ctaLabel || 'Book Tickets').trim(),
+      ctaDestination: (updated.ctaDestination || '/events').trim(),
+      desktopImage: (updated.desktopImage || '').trim(),
+      mobileImage: (updated.mobileImage || '').trim(),
+      displayOrder: Number.isFinite(Number(updated.displayOrder)) ? Number(updated.displayOrder) : 1,
+      enabled: Boolean(updated.enabled),
+      updatedAt: new Date().toISOString(),
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(normalized.id);
+    setHeroBanners((prev) => {
+      const next = prev
+        .map((b) => (b.id === normalized.id ? normalized : b))
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      writeStoredList(STORAGE_KEYS.HERO_BANNERS, next);
+      return next;
+    });
+    persistFireAndForget(saveHeroBannerDoc(normalized), `updateHeroBanner:${normalized.id}`);
+    addAuditLog('HERO_BANNER_UPDATED', normalized.id, `Updated homepage hero banner: ${normalized.title}`);
+  };
+
+  const deleteHeroBanner = (bannerId: string) => {
+    const banner = heroBanners.find((b) => b.id === bannerId);
+    deletedIdsRef.current = markIdDeletedInStorage(bannerId);
+    setHeroBanners((prev) => {
+      const next = prev.filter((b) => b.id !== bannerId);
+      writeStoredList(STORAGE_KEYS.HERO_BANNERS, next);
+      return next;
+    });
+    persistFireAndForget(removeDocument(COLLECTIONS.HERO_BANNERS, bannerId), `deleteHeroBanner:${bannerId}`);
+    addAuditLog('HERO_BANNER_DELETED', bannerId, `Deleted homepage hero banner: ${banner?.title || bannerId}`);
+  };
+
+  const toggleHeroBannerEnabled = (bannerId: string) => {
+    const banner = heroBanners.find((b) => b.id === bannerId);
+    if (!banner) return;
+    updateHeroBanner({ ...banner, enabled: !banner.enabled });
+  };
+
+  const createTicketPackage = (pkgData: Omit<TicketPackage, 'id'>): TicketPackage => {
+    const id = `tpkg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const nowIso = new Date().toISOString();
+    const avail = Number.isFinite(Number(pkgData.availableQuantity))
+      ? Math.max(0, Math.floor(Number(pkgData.availableQuantity)))
+      : 100;
+    const newPkg: TicketPackage = {
+      ...pkgData,
+      id,
+      name: (pkgData.name || 'Standard Package').trim(),
+      description: (pkgData.description || '').trim(),
+      price: Number.isFinite(Number(pkgData.price)) ? Math.max(0, Number(pkgData.price)) : 0,
+      features: Array.isArray(pkgData.features) ? pkgData.features.filter(Boolean) : [],
+      benefits: Array.isArray(pkgData.benefits) ? pkgData.benefits.filter(Boolean) : [],
+      availableQuantity: avail,
+      status: avail <= 0 ? 'sold_out' : pkgData.status || 'available',
+      displayOrder: Number.isFinite(Number(pkgData.displayOrder)) ? Number(pkgData.displayOrder) : 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(id);
+    setTicketPackages((prev) => {
+      const next = [...prev, newPkg].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, next);
+      return next;
+    });
+    persistFireAndForget(saveTicketPackageDoc(newPkg), `createTicketPackage:${id}`);
+    addAuditLog('TICKET_PACKAGE_CREATED', id, `Created ticket package: ${newPkg.name}`);
+    return newPkg;
+  };
+
+  const updateTicketPackage = (updated: TicketPackage) => {
+    const avail = Number.isFinite(Number(updated.availableQuantity))
+      ? Math.max(0, Math.floor(Number(updated.availableQuantity)))
+      : 0;
+    const normalized: TicketPackage = {
+      ...updated,
+      name: (updated.name || 'Standard Package').trim(),
+      description: (updated.description || '').trim(),
+      price: Number.isFinite(Number(updated.price)) ? Math.max(0, Number(updated.price)) : 0,
+      features: Array.isArray(updated.features) ? updated.features.filter(Boolean) : [],
+      benefits: Array.isArray(updated.benefits) ? updated.benefits.filter(Boolean) : [],
+      availableQuantity: avail,
+      status: avail <= 0 ? 'sold_out' : updated.status || 'available',
+      displayOrder: Number.isFinite(Number(updated.displayOrder)) ? Number(updated.displayOrder) : 1,
+      updatedAt: new Date().toISOString(),
+    };
+    deletedIdsRef.current = unmarkIdDeletedInStorage(normalized.id);
+    setTicketPackages((prev) => {
+      const next = prev
+        .map((p) => (p.id === normalized.id ? normalized : p))
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, next);
+      return next;
+    });
+    persistFireAndForget(saveTicketPackageDoc(normalized), `updateTicketPackage:${normalized.id}`);
+    addAuditLog('TICKET_PACKAGE_UPDATED', normalized.id, `Updated ticket package: ${normalized.name}`);
+  };
+
+  const deleteTicketPackage = (packageId: string) => {
+    const pkg = ticketPackages.find((p) => p.id === packageId);
+    deletedIdsRef.current = markIdDeletedInStorage(packageId);
+    setTicketPackages((prev) => {
+      const next = prev.filter((p) => p.id !== packageId);
+      writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, next);
+      return next;
+    });
+    persistFireAndForget(removeDocument(COLLECTIONS.TICKET_PACKAGES, packageId), `deleteTicketPackage:${packageId}`);
+    addAuditLog('TICKET_PACKAGE_DELETED', packageId, `Deleted ticket package: ${pkg?.name || packageId}`);
   };
 
   const normalizeRaceDayList = (options?: string[], fallback?: string[]): string[] => {
@@ -3521,6 +3850,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       value={{
         events,
         tickets,
+        heroBanners,
+        ticketPackages,
         categories,
         raceDayOptions,
         concerts,
@@ -3592,6 +3923,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateTicket,
         createTicket,
         deleteTicket,
+        createHeroBanner,
+        updateHeroBanner,
+        deleteHeroBanner,
+        toggleHeroBannerEnabled,
+        createTicketPackage,
+        updateTicketPackage,
+        deleteTicketPackage,
         addCategory,
         updateCategory,
         deleteCategory,

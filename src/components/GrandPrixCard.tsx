@@ -1,7 +1,7 @@
 import React from 'react';
-import { GrandPrixEvent } from '../types';
+import { GrandPrixEvent, EVENT_TYPE_LABELS } from '../types';
 import { useStore } from '../services/store';
-import { MapPin } from 'lucide-react';
+import { MapPin, Calendar } from 'lucide-react';
 
 interface GrandPrixCardProps {
   event: GrandPrixEvent;
@@ -11,30 +11,49 @@ interface GrandPrixCardProps {
 export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect }) => {
   const { formatPrice } = useStore();
 
+  // Independent listing/thumbnail image priority (never forces hero banner)
+  const cardImage = event.listingImage || event.thumbnailImage || event.banner || '';
+  const venueLabel = event.venueName || event.circuit || '';
+  const cityLabel = event.city || event.location || '';
+  const categoryLabel =
+    event.categoryName ||
+    (event.eventType ? EVENT_TYPE_LABELS[event.eventType] : '') ||
+    'Live Event';
+
   return (
     <div
       onClick={() => onSelect(event.slug)}
-      className="group bg-white border border-[#E2E8F0] hover:border-[#CBD5E1] rounded-xl overflow-hidden transition-all shadow-xs hover:shadow-sm cursor-pointer flex flex-col justify-between"
+      className="group bg-white border border-[#E2E8F0] hover:border-[#CBD5E1] rounded-xl overflow-hidden transition-all shadow-xs hover:shadow-md cursor-pointer flex flex-col justify-between"
     >
       {/* Top Image Section with overlay & badges */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
-        <img
-          src={event.banner}
-          alt={event.name}
-          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-        />
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0B1F3A]">
+        {cardImage ? (
+          <img
+            src={cardImage}
+            alt={event.name}
+            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67] p-4 text-center">
+            <Calendar className="w-8 h-8 text-sky-300/70 mb-1.5" />
+            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-300">
+              {categoryLabel}
+            </span>
+          </div>
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-        
-        {/* Top Badges */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
-          <span className="bg-[#0B1F3A]/90 text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded shadow-xs">
-            {event.dates.split(',')[0]}
-          </span>
 
-          <span className="bg-[#15803D]/90 text-white text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wider shadow-xs">
-            ROUND {event.round}
+        {/* Top Row: Date & Category */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+          {event.dates && (
+            <span className="bg-[#0B1F3A]/90 text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded shadow-xs truncate">
+              {event.dates.split(',')[0]}
+            </span>
+          )}
+          <span className="bg-white/95 text-[#0B1F3A] font-sans text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shadow-xs truncate">
+            {categoryLabel}
           </span>
         </div>
 
@@ -43,22 +62,23 @@ export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect })
           <h3 className="font-sports font-bold text-xl text-white tracking-wide uppercase line-clamp-1 drop-shadow-xs">
             {event.name}
           </h3>
-          <p className="text-[11px] text-slate-200 mt-0.5 font-sans flex items-center justify-between">
-            <span>Official Promoter Allocation</span>
-            <span className="text-[#A7F3D0] font-medium text-[10px]">Tickets Available</span>
-          </p>
+          {(event.subtitle || event.officialTitle || event.shortDescription) && (
+            <p className="text-[11px] text-slate-200 mt-0.5 font-sans line-clamp-1">
+              {event.subtitle || event.shortDescription || event.officialTitle}
+            </p>
+          )}
         </div>
       </div>
 
       {/* Card Lower White Area */}
       <div className="p-3.5 flex flex-col justify-between flex-1 bg-white">
-        {/* Venue Row */}
+        {/* Venue & Location Row */}
         <div className="flex items-center gap-2 mb-3">
           <div className="w-5 h-5 rounded-full bg-[#F5F7FA] border border-[#E2E8F0] flex items-center justify-center shrink-0 text-[#123B67]">
             <MapPin className="w-3 h-3 text-[#123B67]" />
           </div>
           <span className="text-xs font-medium text-[#475569] truncate">
-            {event.circuit}, {event.location}
+            {[venueLabel, cityLabel, event.country].filter(Boolean).join(', ') || 'Location TBA'}
           </span>
         </div>
 
@@ -69,7 +89,7 @@ export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect })
               From
             </span>
             <span className="text-base font-bold text-[#111827] font-mono tabular-nums leading-none">
-              {formatPrice(event.startingPrice)}
+              {formatPrice(event.startingPrice || 0)}
             </span>
           </div>
 
@@ -87,3 +107,4 @@ export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect })
     </div>
   );
 };
+

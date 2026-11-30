@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { StoreProvider } from './services/store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { ScrollingTrustBanner } from './components/ScrollingTrustBanner';
 import { Footer } from './components/Footer';
 import { YasConciergeWidget } from './components/YasConciergeWidget';
 import { LivePurchaseToast } from './components/LivePurchaseToast';
@@ -63,10 +62,27 @@ export default function App() {
       return <HomePage navigate={navigate} />;
     }
 
-    if (currentPath === '/races' || currentPath.startsWith('/races?')) {
+    if (
+      currentPath === '/events' ||
+      currentPath.startsWith('/events?') ||
+      currentPath === '/races' ||
+      currentPath.startsWith('/races?')
+    ) {
       const searchParams = new URLSearchParams(window.location.search);
       const search = searchParams.get('search') || searchParams.get('q') || '';
-      return <RacesPage navigate={navigate} initialSearch={search} />;
+      const categoryFilter = searchParams.get('category') || searchParams.get('type') || '';
+      return (
+        <RacesPage
+          navigate={navigate}
+          initialSearch={search}
+          initialCategory={categoryFilter}
+        />
+      );
+    }
+
+    if (currentPath.startsWith('/events/')) {
+      const slug = currentPath.replace('/events/', '').split('?')[0];
+      return <RaceDetailPage slug={slug} navigate={navigate} />;
     }
 
     if (currentPath.startsWith('/races/')) {
@@ -139,7 +155,22 @@ export default function App() {
 
     // Admin Panel routes (/secret/adminPanel)
     if (currentPath === '/secret/adminPanel' || currentPath.startsWith('/secret/adminPanel')) {
-      let initialTab: 'dashboard' | 'events' | 'tickets' | 'categories' | 'orders' | 'emails' | 'discounts' | 'audit' | 'ledger' | 'qa_runner' = 'dashboard';
+      let initialTab:
+        | 'dashboard'
+        | 'events'
+        | 'categories'
+        | 'tickets'
+        | 'packages'
+        | 'hero_banners'
+        | 'media'
+        | 'customers'
+        | 'orders'
+        | 'ledger'
+        | 'discounts'
+        | 'emails'
+        | 'audit'
+        | 'qa_runner'
+        | 'system' = 'dashboard';
       let initialOrderId: string | undefined = undefined;
 
       if (currentPath.includes('/bookings') || currentPath.includes('/orders')) {
@@ -150,6 +181,10 @@ export default function App() {
         }
       } else if (currentPath.includes('/tickets')) {
         initialTab = 'tickets';
+      } else if (currentPath.includes('/hero')) {
+        initialTab = 'hero_banners';
+      } else if (currentPath.includes('/packages')) {
+        initialTab = 'packages';
       }
 
       return (
@@ -176,17 +211,12 @@ export default function App() {
     <ErrorBoundary>
       <StoreProvider>
         <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#111827] selection:bg-[#123B67] selection:text-white">
-          {/* Site-wide Crimson Red Auto-Scrolling Trusted Reseller Banner */}
-          {!isAdminRoute && !isPrintRoute && (
-            <ScrollingTrustBanner variant="top" navigate={navigate} />
-          )}
-
           {/* Render Site Header only when not inside admin panel or print view */}
           {!isAdminRoute && !isPrintRoute && (
             <Header
               currentPath={currentPath}
               navigate={navigate}
-              onOpenSearch={() => navigate('/races')}
+              onOpenSearch={() => navigate('/events')}
             />
           )}
 

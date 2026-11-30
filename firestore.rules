@@ -40,10 +40,13 @@ service cloud.firestore {
     function isValidEvent(data) {
       return data.keys().hasAll(['id', 'slug', 'name', 'circuit', 'location', 'country', 'status', 'startingPrice']) &&
         data.keys().hasOnly([
-          'id', 'slug', 'name', 'officialTitle', 'circuit', 'location', 'country',
-          'countryCode', 'flag', 'dates', 'startDate', 'endDate', 'round', 'season',
-          'timezone', 'banner', 'circuitMapSvg', 'description', 'status', 'startingPrice',
-          'featured', 'lapDistance', 'numberOfLaps', 'raceDistance', 'lapRecord', 'schedule'
+          'id', 'slug', 'name', 'officialTitle', 'subtitle', 'eventType', 'categoryId', 'categoryName',
+          'shortDescription', 'description', 'organizer', 'circuit', 'venueName', 'location', 'city',
+          'country', 'countryCode', 'flag', 'fullAddress', 'googleMapsUrl', 'dates', 'startDate',
+          'endDate', 'startTime', 'endTime', 'round', 'season', 'timezone', 'thumbnailImage',
+          'listingImage', 'detailBannerImage', 'banner', 'galleryImages', 'circuitMapSvg', 'status',
+          'startingPrice', 'featured', 'displayOrder', 'createdAt', 'updatedAt', 'lapDistance',
+          'numberOfLaps', 'raceDistance', 'lapRecord', 'schedule'
         ]) &&
         isValidId(data.id) &&
         data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$') &&
@@ -54,9 +57,17 @@ service cloud.firestore {
         data.status in ['published', 'draft', 'archived'] &&
         data.startingPrice is number && data.startingPrice >= 0 &&
         isOptionalString(data, 'banner', 1000) &&
+        isOptionalString(data, 'thumbnailImage', 1000) &&
+        isOptionalString(data, 'listingImage', 1000) &&
+        isOptionalString(data, 'detailBannerImage', 1000) &&
         isOptionalString(data, 'circuitMapSvg', 1000) &&
-        isOptionalString(data, 'description', 4000) &&
+        isOptionalString(data, 'shortDescription', 1000) &&
+        isOptionalString(data, 'description', 6000) &&
         isOptionalString(data, 'officialTitle', 240) &&
+        isOptionalString(data, 'subtitle', 240) &&
+        isOptionalString(data, 'organizer', 200) &&
+        isOptionalString(data, 'fullAddress', 400) &&
+        isOptionalString(data, 'googleMapsUrl', 1000) &&
         isOptionalString(data, 'dates', 100) &&
         isOptionalString(data, 'timezone', 64);
     }
@@ -64,9 +75,14 @@ service cloud.firestore {
     function isValidTicket(data) {
       return data.keys().hasAll(['id', 'eventId', 'category', 'raceDay', 'name', 'section', 'price', 'fee', 'capacity', 'availableQuantity', 'status', 'maxPerOrder']) &&
         data.keys().hasOnly([
-          'id', 'eventId', 'category', 'raceDay', 'name', 'section', 'description',
-          'price', 'originalPrice', 'fee', 'capacity', 'availableQuantity', 'features',
-          'isAssignedSeating', 'deliveryType', 'status', 'maxPerOrder', 'imageUrl', 'updatedAt'
+          'id', 'eventId', 'eventType', 'category', 'ticketType', 'raceDay', 'name', 'section',
+          'shortDescription', 'description', 'price', 'originalPrice', 'fee', 'capacity',
+          'availableQuantity', 'features', 'benefits', 'accessInfo', 'entryConditions',
+          'termsAndConditions', 'isAssignedSeating', 'deliveryType', 'status', 'maxPerOrder',
+          'imageUrl', 'coverImage', 'packageImage', 'galleryImages', 'packageId', 'packageName',
+          'packageDescription', 'saleStartDate', 'saleEndDate', 'displayOrder', 'vatIncluded',
+          'vatRate', 'motorsportDetails', 'concertDetails', 'festivalDetails', 'sportsDetails',
+          'customAttributes', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.eventId) &&
@@ -81,19 +97,61 @@ service cloud.firestore {
         data.status in ['available', 'low_inventory', 'sold_out'] &&
         data.maxPerOrder is number && data.maxPerOrder >= 1 && data.maxPerOrder <= 50 &&
         isOptionalString(data, 'imageUrl', 1000) &&
-        isOptionalString(data, 'description', 3000) &&
-        (!('features' in data) || (data.features is list && data.features.size() <= 25 && (data.features.size() == 0 || data.features[0] is string)));
+        isOptionalString(data, 'coverImage', 1000) &&
+        isOptionalString(data, 'packageImage', 1000) &&
+        isOptionalString(data, 'shortDescription', 1000) &&
+        isOptionalString(data, 'description', 6000) &&
+        (!('features' in data) || (data.features is list && data.features.size() <= 40 && (data.features.size() == 0 || data.features[0] is string)));
     }
 
     function isValidCategory(data) {
       return data.keys().hasAll(['id', 'name', 'slug']) &&
-        data.keys().hasOnly(['id', 'name', 'slug', 'description', 'badgeColor', 'ticketCount', 'raceDayOptions']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'slug', 'description', 'eventType', 'icon', 'badgeColor',
+          'ticketCount', 'raceDayOptions', 'visibleOnHomepage', 'displayOrder'
+        ]) &&
         isValidId(data.id) &&
         isNonEmptyString(data.name, 120) &&
         data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9_\\-]+$') &&
         isOptionalString(data, 'description', 500) &&
         isOptionalString(data, 'badgeColor', 32) &&
         (!('raceDayOptions' in data) || (data.raceDayOptions is list && data.raceDayOptions.size() <= 30 && (data.raceDayOptions.size() == 0 || data.raceDayOptions[0] is string)));
+    }
+
+    function isValidHeroBanner(data) {
+      return data.keys().hasAll(['id', 'title', 'ctaLabel', 'ctaDestination', 'desktopImage', 'displayOrder', 'enabled']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'promotionalText', 'ctaLabel', 'ctaDestination',
+          'associatedEventId', 'desktopImage', 'mobileImage', 'displayOrder', 'enabled',
+          'startDate', 'endDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.title, 200) &&
+        isNonEmptyString(data.ctaLabel, 80) &&
+        isNonEmptyString(data.ctaDestination, 500) &&
+        isOptionalString(data, 'desktopImage', 1000) &&
+        isOptionalString(data, 'mobileImage', 1000) &&
+        isOptionalString(data, 'subtitle', 300) &&
+        isOptionalString(data, 'promotionalText', 500) &&
+        data.displayOrder is number &&
+        data.enabled is bool;
+    }
+
+    function isValidTicketPackage(data) {
+      return data.keys().hasAll(['id', 'name', 'price', 'availableQuantity', 'status', 'displayOrder']) &&
+        data.keys().hasOnly([
+          'id', 'eventId', 'name', 'tier', 'description', 'imageUrl', 'price',
+          'features', 'benefits', 'availableQuantity', 'status', 'displayOrder',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isNonEmptyString(data.name, 200) &&
+        data.price is number && data.price >= 0 &&
+        data.availableQuantity is number && data.availableQuantity >= 0 &&
+        data.status in ['available', 'low_inventory', 'sold_out'] &&
+        data.displayOrder is number &&
+        isOptionalString(data, 'description', 3000) &&
+        isOptionalString(data, 'imageUrl', 1000);
     }
 
     function isValidConcert(data) {
@@ -273,6 +331,24 @@ service cloud.firestore {
       allow update: if isValidId(eventId) && isValidEvent(incoming()) && isAdmin() &&
         incoming().id == existing().id;
       allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    match /heroBanners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create: if isValidId(bannerId) && isValidHeroBanner(incoming()) && isAdmin();
+      allow update: if isValidId(bannerId) && isValidHeroBanner(incoming()) && isAdmin() &&
+        incoming().id == existing().id;
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    match /ticketPackages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if true;
+      allow create: if isValidId(packageId) && isValidTicketPackage(incoming()) && isAdmin();
+      allow update: if isValidId(packageId) && isValidTicketPackage(incoming()) && isAdmin() &&
+        incoming().id == existing().id;
+      allow delete: if isValidId(packageId) && isAdmin();
     }
 
     match /tickets/{ticketId} {

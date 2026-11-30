@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ChevronDown, ArrowRight, Search } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ChevronDown, ArrowRight, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../services/store';
 
 interface HeroProps {
@@ -8,44 +8,94 @@ interface HeroProps {
 }
 
 export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
-  const { events, tickets } = useStore();
+  const { events, heroBanners } = useStore();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>('');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
-  const [activeEventIndex, setActiveEventIndex] = useState<number>(0);
+  const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+
+  // Filter enabled hero banners within optional start/end visibility schedule, sorted by displayOrder
+  const visibleBanners = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    return heroBanners
+      .filter((b) => {
+        if (!b.enabled) return false;
+        if (b.startDate && b.startDate > todayIso) return false;
+        if (b.endDate && b.endDate < todayIso) return false;
+        return true;
+      })
+      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+  }, [heroBanners]);
 
   useEffect(() => {
-    if (events.length > 0 && activeEventIndex >= events.length) {
-      setActiveEventIndex(0);
+    if (visibleBanners.length > 0 && activeSlideIndex >= visibleBanners.length) {
+      setActiveSlideIndex(0);
     }
-  }, [events.length, activeEventIndex]);
+  }, [visibleBanners.length, activeSlideIndex]);
 
-  const activeEvent = events[activeEventIndex];
+  // Auto-advance carousel when multiple hero banners are configured
+  useEffect(() => {
+    if (visibleBanners.length <= 1) return;
+    const timer = setInterval(() => {
+      setActiveSlideIndex((prev) => (prev + 1) % visibleBanners.length);
+    }, 6500);
+    return () => clearInterval(timer);
+  }, [visibleBanners.length]);
+
+  const activeBanner = visibleBanners[activeSlideIndex];
+  const associatedEvent = useMemo(() => {
+    if (!activeBanner?.associatedEventId) return undefined;
+    return events.find(
+      (e) => e.id === activeBanner.associatedEventId || e.slug === activeBanner.associatedEventId
+    );
+  }, [activeBanner, events]);
 
   const handleBookingSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedEventSlug) {
-      navigate(`/races/${selectedEventSlug}`);
+      navigate(`/events/${selectedEventSlug}`);
       return;
     }
     if (searchKeyword.trim()) {
       onSearch(searchKeyword.trim());
       return;
     }
-    navigate('/races');
+    navigate('/events');
+  };
+
+  const handleBannerCta = () => {
+    if (activeBanner?.ctaDestination) {
+      const dest = activeBanner.ctaDestination.trim();
+      if (dest.startsWith('http://') || dest.startsWith('https://')) {
+        window.location.href = dest;
+        return;
+      }
+      navigate(dest);
+      return;
+    }
+    if (associatedEvent) {
+      navigate(`/events/${associatedEvent.slug}`);
+      return;
+    }
+    navigate('/events');
   };
 
   return (
     <div className="relative min-h-[540px] sm:min-h-[600px] lg:min-h-[640px] bg-[#071629] text-white flex flex-col justify-between overflow-hidden">
-      {/* Background Media Layer */}
+      {/* Independent Hero Banner Background Media Layer (Desktop & Mobile responsive images) */}
       <div className="absolute inset-0 z-0">
-        {activeEvent?.banner ? (
-          <img
-            src={activeEvent.banner}
-            alt={activeEvent.name}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center transition-all duration-700 ease-in-out"
-          />
+        {activeBanner?.desktopImage ? (
+          <picture>
+            {activeBanner.mobileImage && (
+              <source media="(max-width: 767px)" srcSet={activeBanner.mobileImage} />
+            )}
+            <img
+              src={activeBanner.desktopImage}
+              alt={activeBanner.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center transition-all duration-700 ease-in-out"
+            />
+          </picture>
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67]" />
         )}
@@ -77,7 +127,7 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
                   </option>
                   {events.map((ev) => (
                     <option key={ev.id} value={ev.slug}>
-                      {ev.name} ({ev.dates})
+                      {ev.name} {ev.dates ? `(${ev.dates})` : ''}
                     </option>
                   ))}
                 </select>
@@ -88,7 +138,7 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
             {/* Column 2: Search Keywords */}
             <div className="flex-1 px-3 py-1.5">
               <label className="block text-[10px] font-sports font-extrabold text-[#0B1F3A] uppercase tracking-wider">
-                SEARCH TICKETS OR GRANDSTANDS
+                SEARCH EVENTS, VENUES OR TICKETS
               </label>
               <div className="relative mt-0.5 flex items-center">
                 <Search className="w-3.5 h-3.5 text-gray-400 mr-2 shrink-0" />
@@ -96,11 +146,7 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
                   type="text"
                   value={searchKeyword}
                   onChange={(e) => setSearchKeyword(e.target.value)}
-                  placeholder={
-                    tickets.length > 0
-                      ? 'Search grandstands, circuits, or passes...'
-                      : 'Search Formula 1 races & concerts...'
-                  }
+                  placeholder="Search motorsports, concerts, festivals, sports, venues..."
                   className="w-full bg-transparent text-xs font-medium text-gray-800 placeholder-gray-400 focus:outline-none"
                 />
               </div>
@@ -118,41 +164,51 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
 
         {/* Center Hero Headline & CTA */}
         <div className="my-8 sm:my-10 flex flex-col md:flex-row items-start md:items-end justify-between gap-6">
-          <div className="max-w-2xl">
+          <div className="max-w-3xl">
+            {activeBanner?.promotionalText && (
+              <div className="inline-block px-3 py-1 mb-3 rounded bg-white/15 border border-white/25 backdrop-blur-xs text-[11px] font-bold uppercase tracking-widest text-sky-200">
+                {activeBanner.promotionalText}
+              </div>
+            )}
             <h1 className="font-sports font-black text-4xl sm:text-6xl lg:text-7xl text-white tracking-tight leading-[1.05] uppercase drop-shadow-md">
-              {activeEvent ? activeEvent.name : 'FORMULA 1 RACE & CONCERT TICKETS'}
+              {activeBanner
+                ? activeBanner.title
+                : 'LIVE MOTORSPORTS, CONCERTS, FESTIVALS & SPORTS TICKETS'}
             </h1>
-            <p className="text-sm sm:text-base text-white/90 mt-2 font-sans drop-shadow">
-              {activeEvent
-                ? `${activeEvent.circuit}, ${activeEvent.location} · ${activeEvent.dates}`
-                : 'Trusted ticket seller platform for official Formula 1 grandstands, VIP hospitality, and post-race concerts with encrypted USD checkout.'}
+            <p className="text-sm sm:text-base text-white/90 mt-2.5 font-sans drop-shadow max-w-2xl">
+              {activeBanner?.subtitle
+                ? activeBanner.subtitle
+                : associatedEvent
+                  ? `${associatedEvent.venueName || associatedEvent.circuit}, ${associatedEvent.city || associatedEvent.location} · ${associatedEvent.dates}`
+                  : 'Official verified ticket marketplace for Formula 1 & motorsports, live concerts, music festivals, international sports events, and VIP hospitality packages.'}
             </p>
           </div>
 
           <button
-            onClick={() => navigate(activeEvent ? `/races/${activeEvent.slug}` : '/races')}
+            onClick={handleBannerCta}
             className="bg-[#123B67] hover:bg-[#1D5288] text-white font-sports font-black text-base uppercase tracking-wider px-9 py-3.5 rounded-full shadow-2xl transition-all cursor-pointer flex items-center gap-2 shrink-0 hover:scale-105 active:scale-95"
           >
-            <span>{activeEvent ? 'BOOK NOW' : 'BROWSE EVENTS'}</span>
+            <span>{activeBanner?.ctaLabel || 'EXPLORE EVENTS'}</span>
             <ArrowRight className="w-4 h-4 stroke-[3]" />
           </button>
         </div>
 
-        {/* Dynamic Event Selector Strip (only rendered when multiple real events exist) */}
-        {events.length > 1 && (
-          <div className="w-full pt-4 border-t border-white/20">
-            <div className="flex items-center gap-4 overflow-x-auto pb-2 scrollbar-none text-xs">
-              {events.map((ev, idx) => {
-                const isActive = activeEventIndex === idx;
+        {/* Hero Carousel Slide Controls (when multiple hero banners exist) */}
+        {visibleBanners.length > 1 && (
+          <div className="w-full pt-4 border-t border-white/20 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none">
+              {visibleBanners.map((banner, idx) => {
+                const isActive = activeSlideIndex === idx;
                 return (
                   <button
-                    key={ev.id}
-                    onClick={() => setActiveEventIndex(idx)}
-                    className={`relative pb-3 px-3 text-center whitespace-nowrap font-sports font-black text-xs uppercase tracking-wider transition-all cursor-pointer flex flex-col items-center shrink-0 ${
-                      isActive ? 'text-white' : 'text-white/60 hover:text-white'
+                    key={banner.id}
+                    type="button"
+                    onClick={() => setActiveSlideIndex(idx)}
+                    className={`relative pb-2.5 px-3 text-left whitespace-nowrap font-sports font-black text-xs uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+                      isActive ? 'text-white' : 'text-white/55 hover:text-white'
                     }`}
                   >
-                    <span>{ev.name}</span>
+                    <span>{banner.title}</span>
                     {isActive && (
                       <span className="absolute bottom-0 left-0 right-0 h-1 bg-white rounded-full shadow-[0_0_10px_rgba(255,255,255,0.9)]" />
                     )}
@@ -160,9 +216,33 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
                 );
               })}
             </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSlideIndex(
+                    (prev) => (prev - 1 + visibleBanners.length) % visibleBanners.length
+                  )
+                }
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+                aria-label="Previous hero banner"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSlideIndex((prev) => (prev + 1) % visibleBanners.length)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
+                aria-label="Next hero banner"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>
     </div>
   );
 };
+

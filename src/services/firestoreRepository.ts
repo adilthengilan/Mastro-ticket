@@ -25,6 +25,8 @@ import {
   EventCategory,
   Concert,
   PremiumPackage,
+  HeroBanner,
+  TicketPackage,
   DiscountCode,
   BookingReservation,
   Order,
@@ -39,6 +41,8 @@ export const COLLECTIONS = {
   EVENTS: 'events',
   TICKETS: 'tickets',
   CATEGORIES: 'categories',
+  HERO_BANNERS: 'heroBanners',
+  TICKET_PACKAGES: 'ticketPackages',
   CONCERTS: 'concerts',
   PREMIUM_PACKAGES: 'premiumPackages',
   DISCOUNTS: 'discounts',
@@ -718,14 +722,19 @@ export function normalizeTicketForFirestore(ticket: TicketType): TicketType & { 
       ? ticket.status
       : 'available';
 
+  const cleanCover = String(ticket.coverImage || ticket.imageUrl || '').slice(0, 1000);
+
   return {
     id: String(ticket.id || `tkt-${Date.now()}`).trim(),
-    eventId: String(ticket.eventId || 'gp-abu-dhabi-2026').trim(),
-    category: String(ticket.category || 'grandstand').trim().slice(0, 120),
-    raceDay: String(ticket.raceDay || '3-Day Package').trim().slice(0, 64),
-    name: String(ticket.name || 'Grandstand Ticket Pass').trim().slice(0, 200),
-    section: String(ticket.section || 'Main Grandstand').trim().slice(0, 200),
-    description: String(ticket.description || '').slice(0, 3000),
+    eventId: String(ticket.eventId || '').trim(),
+    ...(ticket.eventType ? { eventType: ticket.eventType } : {}),
+    category: String(ticket.category || 'general_admission').trim().slice(0, 120),
+    ...(ticket.ticketType ? { ticketType: String(ticket.ticketType).trim().slice(0, 120) } : {}),
+    raceDay: String(ticket.raceDay || 'Single-Day Pass').trim().slice(0, 64),
+    name: String(ticket.name || 'Event Ticket Pass').trim().slice(0, 200),
+    section: String(ticket.section || 'General Admission').trim().slice(0, 200),
+    ...(ticket.shortDescription ? { shortDescription: String(ticket.shortDescription).slice(0, 1000) } : {}),
+    description: String(ticket.description || '').slice(0, 6000),
     price: cleanPrice,
     ...(ticket.originalPrice !== undefined && Number.isFinite(Number(ticket.originalPrice))
       ? { originalPrice: Math.max(0, Number(ticket.originalPrice)) }
@@ -737,13 +746,61 @@ export function normalizeTicketForFirestore(ticket: TicketType): TicketType & { 
       ? ticket.features
           .map((f) => (typeof f === 'string' ? f.trim() : ''))
           .filter(Boolean)
-          .slice(0, 25)
+          .slice(0, 40)
       : [],
+    ...(Array.isArray(ticket.benefits)
+      ? {
+          benefits: ticket.benefits
+            .map((b) => (typeof b === 'string' ? b.trim() : ''))
+            .filter(Boolean)
+            .slice(0, 40),
+        }
+      : {}),
+    ...(ticket.accessInfo ? { accessInfo: String(ticket.accessInfo).slice(0, 2000) } : {}),
+    ...(ticket.entryConditions ? { entryConditions: String(ticket.entryConditions).slice(0, 2000) } : {}),
+    ...(ticket.termsAndConditions ? { termsAndConditions: String(ticket.termsAndConditions).slice(0, 4000) } : {}),
     isAssignedSeating: Boolean(ticket.isAssignedSeating),
     deliveryType: ticket.deliveryType || 'instant_eticket',
     status: cleanStatus,
     maxPerOrder: cleanMaxPerOrder,
-    imageUrl: String(ticket.imageUrl || '').slice(0, 1000),
+    imageUrl: cleanCover,
+    ...(cleanCover ? { coverImage: cleanCover } : {}),
+    ...(ticket.packageImage ? { packageImage: String(ticket.packageImage).slice(0, 1000) } : {}),
+    ...(Array.isArray(ticket.galleryImages)
+      ? {
+          galleryImages: ticket.galleryImages
+            .map((g) => (typeof g === 'string' ? g.trim() : ''))
+            .filter(Boolean)
+            .slice(0, 20),
+        }
+      : {}),
+    ...(ticket.packageId ? { packageId: String(ticket.packageId).trim() } : {}),
+    ...(ticket.packageName ? { packageName: String(ticket.packageName).trim().slice(0, 200) } : {}),
+    ...(ticket.packageDescription ? { packageDescription: String(ticket.packageDescription).slice(0, 2000) } : {}),
+    ...(ticket.saleStartDate ? { saleStartDate: String(ticket.saleStartDate).trim() } : {}),
+    ...(ticket.saleEndDate ? { saleEndDate: String(ticket.saleEndDate).trim() } : {}),
+    ...(ticket.displayOrder !== undefined && Number.isFinite(Number(ticket.displayOrder))
+      ? { displayOrder: Number(ticket.displayOrder) }
+      : {}),
+    ...(ticket.vatIncluded !== undefined ? { vatIncluded: Boolean(ticket.vatIncluded) } : {}),
+    ...(ticket.vatRate !== undefined && Number.isFinite(Number(ticket.vatRate))
+      ? { vatRate: Number(ticket.vatRate) }
+      : {}),
+    ...(ticket.motorsportDetails ? { motorsportDetails: ticket.motorsportDetails } : {}),
+    ...(ticket.concertDetails ? { concertDetails: ticket.concertDetails } : {}),
+    ...(ticket.festivalDetails ? { festivalDetails: ticket.festivalDetails } : {}),
+    ...(ticket.sportsDetails ? { sportsDetails: ticket.sportsDetails } : {}),
+    ...(Array.isArray(ticket.customAttributes)
+      ? {
+          customAttributes: ticket.customAttributes
+            .filter((attr) => attr && typeof attr.label === 'string' && attr.label.trim())
+            .map((attr) => ({
+              label: attr.label.trim().slice(0, 120),
+              value: String(attr.value || '').trim().slice(0, 500),
+            }))
+            .slice(0, 30),
+        }
+      : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -759,6 +816,14 @@ export async function saveTicketDoc(ticket: TicketType): Promise<void> {
 
 export async function saveCategoryDoc(category: EventCategory): Promise<void> {
   return saveDocument(COLLECTIONS.CATEGORIES, category, true);
+}
+
+export async function saveHeroBannerDoc(banner: HeroBanner): Promise<void> {
+  return saveDocument(COLLECTIONS.HERO_BANNERS, banner, true);
+}
+
+export async function saveTicketPackageDoc(pkg: TicketPackage): Promise<void> {
+  return saveDocument(COLLECTIONS.TICKET_PACKAGES, pkg, true);
 }
 
 export async function saveConcertDoc(concert: Concert): Promise<void> {
@@ -792,4 +857,5 @@ export async function saveAuditLogDoc(log: AuditLog): Promise<void> {
 export async function saveReservationDoc(reservation: BookingReservation): Promise<void> {
   return saveDocument(COLLECTIONS.RESERVATIONS, reservation, false);
 }
+
 

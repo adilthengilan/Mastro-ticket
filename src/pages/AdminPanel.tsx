@@ -8,8 +8,16 @@ import {
   EmailJob,
   TicketCategory,
   RaceDayOption,
-  IssuedTicket,
   DEFAULT_RACE_DAY_OPTIONS,
+  EventTypeKind,
+  EVENT_TYPE_LABELS,
+  HeroBanner,
+  TicketPackage,
+  MotorsportTicketDetails,
+  ConcertTicketDetails,
+  FestivalTicketDetails,
+  SportsTicketDetails,
+  CustomTicketAttribute,
 } from '../types';
 import { runCompleteFunctionalAudit, FullAuditReport } from '../services/qaAuditRunner';
 import { auth } from '../firebase';
@@ -45,44 +53,260 @@ import {
   Eye,
   Send,
   X,
-  RotateCcw,
   Lock,
   LogOut,
   ExternalLink,
   Layers,
-  Sparkles,
-  FileText,
   Database,
   Play,
-  CheckSquare,
   AlertTriangle,
   RefreshCw,
   Printer,
   Upload,
   Loader2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Sparkles,
+  Package,
 } from 'lucide-react';
+
+export type AdminTabKey =
+  | 'dashboard'
+  | 'events'
+  | 'categories'
+  | 'tickets'
+  | 'packages'
+  | 'hero_banners'
+  | 'media'
+  | 'customers'
+  | 'orders'
+  | 'ledger'
+  | 'discounts'
+  | 'emails'
+  | 'audit'
+  | 'qa_runner'
+  | 'system';
 
 interface AdminPanelProps {
   navigate: (path: string) => void;
-  initialTab?: 'dashboard' | 'events' | 'tickets' | 'categories' | 'orders' | 'emails' | 'discounts' | 'audit' | 'ledger' | 'qa_runner' | 'system';
+  initialTab?: AdminTabKey;
   initialOrderId?: string;
 }
+
+const createEmptyEventForm = (): Omit<GrandPrixEvent, 'id' | 'slug'> & { slug: string } => ({
+  name: '',
+  slug: '',
+  subtitle: '',
+  officialTitle: '',
+  eventType: 'motorsport',
+  categoryId: '',
+  categoryName: 'Formula 1 & Motorsports',
+  shortDescription: '',
+  description: '',
+  organizer: '',
+  circuit: '',
+  venueName: '',
+  location: '',
+  city: '',
+  country: '',
+  countryCode: '',
+  flag: '🏁',
+  fullAddress: '',
+  googleMapsUrl: '',
+  dates: '',
+  startDate: '',
+  endDate: '',
+  startTime: '',
+  endTime: '',
+  season: new Date().getFullYear(),
+  timezone: 'UTC',
+  banner: '',
+  thumbnailImage: '',
+  listingImage: '',
+  detailBannerImage: '',
+  galleryImages: [],
+  circuitMapSvg: '',
+  status: 'published',
+  startingPrice: 0,
+  featured: false,
+  displayOrder: 1,
+  lapDistance: '',
+  numberOfLaps: 0,
+  raceDistance: '',
+  lapRecord: {
+    time: '',
+    driver: '',
+    year: new Date().getFullYear(),
+  },
+  schedule: [],
+});
+
+interface TicketFormState {
+  name: string;
+  eventId: string;
+  category: TicketCategory;
+  ticketType: string;
+  raceDay: RaceDayOption;
+  section: string;
+  shortDescription: string;
+  description: string;
+  price: number;
+  originalPrice: number;
+  fee: number;
+  vatIncluded: boolean;
+  vatRate: number;
+  capacity: number;
+  availableQuantity: number;
+  maxPerOrder: number;
+  features: string[];
+  benefits: string[];
+  accessInfo: string;
+  entryConditions: string;
+  termsAndConditions: string;
+  saleStartDate: string;
+  saleEndDate: string;
+  displayOrder: number;
+  isAssignedSeating: boolean;
+  deliveryType: 'instant_eticket' | 'mobile_qr' | 'vip_credential_pickup';
+  status: 'available' | 'low_inventory' | 'sold_out';
+  imageUrl: string;
+  coverImage: string;
+  packageImage: string;
+  galleryImages: string[];
+  packageId: string;
+  packageName: string;
+  packageDescription: string;
+  eventType: EventTypeKind;
+  motorsportDetails: MotorsportTicketDetails;
+  concertDetails: ConcertTicketDetails;
+  festivalDetails: FestivalTicketDetails;
+  sportsDetails: SportsTicketDetails;
+  customAttributes: CustomTicketAttribute[];
+}
+
+const createEmptyTicketForm = (defaultEventId = '', defaultEventType: EventTypeKind = 'motorsport'): TicketFormState => ({
+  name: '',
+  eventId: defaultEventId,
+  category: 'grandstand',
+  ticketType: 'Standard',
+  raceDay: '3-Day Package',
+  section: '',
+  shortDescription: '',
+  description: '',
+  price: 0,
+  originalPrice: 0,
+  fee: 0,
+  vatIncluded: true,
+  vatRate: 5,
+  capacity: 100,
+  availableQuantity: 100,
+  maxPerOrder: 8,
+  features: [],
+  benefits: [],
+  accessInfo: '',
+  entryConditions: '',
+  termsAndConditions: '',
+  saleStartDate: '',
+  saleEndDate: '',
+  displayOrder: 1,
+  isAssignedSeating: true,
+  deliveryType: 'instant_eticket',
+  status: 'available',
+  imageUrl: '',
+  coverImage: '',
+  packageImage: '',
+  galleryImages: [],
+  packageId: '',
+  packageName: '',
+  packageDescription: '',
+  eventType: defaultEventType,
+  motorsportDetails: {
+    raceWeekendDay: '',
+    sessionType: '',
+    grandstand: '',
+    seatingSection: '',
+    seatInformation: '',
+    hospitalityAccess: '',
+    paddockAccess: '',
+    packageInclusions: '',
+  },
+  concertDetails: {
+    performanceDate: '',
+    performanceTime: '',
+    seatingMode: 'seated',
+    accessTier: 'general_admission',
+    seatingSection: '',
+    ageRestrictions: '',
+    entryInformation: '',
+    artistInfo: '',
+    packageInclusions: '',
+  },
+  festivalDetails: {
+    festivalDay: '',
+    passDuration: 'multi_day',
+    passTier: 'general_admission',
+    campingAccess: '',
+    fastTrackEntry: '',
+    packageInclusions: '',
+  },
+  sportsDetails: {
+    matchDate: '',
+    matchTime: '',
+    homeTeam: '',
+    awayTeam: '',
+    competition: '',
+    seatingCategory: '',
+    stand: '',
+    section: '',
+    row: '',
+    seatNumber: '',
+    hospitalityPackage: '',
+  },
+  customAttributes: [],
+});
+
+const createEmptyHeroBannerForm = (): Omit<HeroBanner, 'id'> => ({
+  title: '',
+  subtitle: '',
+  promotionalText: '',
+  ctaLabel: 'Explore Tickets',
+  ctaDestination: '/events',
+  associatedEventId: '',
+  desktopImage: '',
+  mobileImage: '',
+  displayOrder: 1,
+  enabled: true,
+  startDate: '',
+  endDate: '',
+});
+
+const createEmptyPackageForm = (defaultEventId = ''): Omit<TicketPackage, 'id'> => ({
+  name: '',
+  eventId: defaultEventId,
+  tier: 'VIP',
+  description: '',
+  imageUrl: '',
+  price: 0,
+  features: [],
+  benefits: [],
+  availableQuantity: 50,
+  status: 'active',
+  displayOrder: 1,
+});
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = 'dashboard', initialOrderId }) => {
   const {
     events,
     tickets,
     categories,
+    heroBanners,
+    ticketPackages,
     raceDayOptions,
     orders,
     discounts,
     emailJobs,
     auditLogs,
     inventoryLedger,
-    reservations,
     formatPrice,
-    currentUser,
     isFirebaseAdmin,
     firebaseAuthEmail,
     signInAdminWithGoogle,
@@ -101,6 +325,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     addCategory,
     updateCategory,
     deleteCategory,
+    createHeroBanner,
+    updateHeroBanner,
+    deleteHeroBanner,
+    toggleHeroBannerEnabled,
+    createTicketPackage,
+    updateTicketPackage,
+    deleteTicketPackage,
     updateRaceDayOptions,
     sendCustomEmail,
     refundOrder,
@@ -147,7 +378,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       .catch(() => {});
   }, []);
 
-  // Sync verified Firebase Admin session with server-side Bearer session & flush LocalStorage cache to Firestore
+  // Sync verified Firebase Admin session with server-side Bearer session
   useEffect(() => {
     if (isFirebaseAdmin && auth.currentUser) {
       setIsAdminAuthenticated(true);
@@ -173,9 +404,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     try {
       const result = await uploadImageToCloudinary(file, folder);
       onSuccess(result.url);
-      showToast('Image uploaded to Cloudinary successfully.');
+      showToast('Image uploaded and linked successfully.');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Cloudinary upload failed.';
+      const message = err instanceof Error ? err.message : 'Image upload failed.';
       setUploadError(message);
     } finally {
       setUploadingField(null);
@@ -237,7 +468,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         return;
       }
 
-      // Fallback check for verified Firebase Admin accounts
       const fbRes = await loginWithEmail(identifier, loginPassword);
       if (fbRes.success && auth.currentUser) {
         const idToken = await auth.currentUser.getIdToken();
@@ -289,10 +519,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     showToast('Signed out of Admin Panel.');
   };
 
-  const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'events' | 'tickets' | 'categories' | 'orders' | 'emails' | 'discounts' | 'audit' | 'ledger' | 'qa_runner' | 'system'
-  >(initialTab);
-
+  const [activeTab, setActiveTab] = useState<AdminTabKey>(initialTab);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -318,9 +545,49 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [isAddingTicket, setIsAddingTicket] = useState(false);
   const [editingCategory, setEditingCategory] = useState<EventCategory | null>(null);
   const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [isAddingHeroBanner, setIsAddingHeroBanner] = useState(false);
+  const [editingHeroBanner, setEditingHeroBanner] = useState<HeroBanner | null>(null);
+  const [isAddingPackage, setIsAddingPackage] = useState(false);
+  const [editingPackage, setEditingPackage] = useState<TicketPackage | null>(null);
   const [isComposingEmail, setIsComposingEmail] = useState(false);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
   const [selectedEventDetails, setSelectedEventDetails] = useState<GrandPrixEvent | null>(null);
+
+  // Dynamic input helpers for features, benefits, gallery images, and custom attributes
+  const [newFeatureInput, setNewFeatureInput] = useState('');
+  const [newBenefitInput, setNewBenefitInput] = useState('');
+  const [editFeatureInput, setEditFeatureInput] = useState('');
+  const [editBenefitInput, setEditBenefitInput] = useState('');
+  const [newPkgFeatureInput, setNewPkgFeatureInput] = useState('');
+  const [newPkgBenefitInput, setNewPkgBenefitInput] = useState('');
+  const [editPkgFeatureInput, setEditPkgFeatureInput] = useState('');
+  const [editPkgBenefitInput, setEditPkgBenefitInput] = useState('');
+  const [newEventGalleryUrl, setNewEventGalleryUrl] = useState('');
+  const [editEventGalleryUrl, setEditEventGalleryUrl] = useState('');
+  const [newTicketGalleryUrl, setNewTicketGalleryUrl] = useState('');
+  const [editTicketGalleryUrl, setEditTicketGalleryUrl] = useState('');
+
+  // Local uploaded files list for Media Management tab
+  const [localMediaFiles, setLocalMediaFiles] = useState<
+    { name: string; url: string; size: number; uploadedAt: string }[]
+  >([]);
+
+  const refreshMediaGallery = () => {
+    fetch('/api/uploads/list')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.files)) {
+          setLocalMediaFiles(data.files);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (activeTab === 'media') {
+      refreshMediaGallery();
+    }
+  }, [activeTab]);
 
   // Sync initialOrderId if provided
   useEffect(() => {
@@ -340,8 +607,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [ticketSubTab, setTicketSubTab] = useState<'catalog' | 'issued_passes'>('catalog');
 
   const [eventSearch, setEventSearch] = useState('');
+  const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [customerSearch, setCustomerSearch] = useState('');
 
   // QA Audit runner state
   const [qaAuditReport, setQaAuditReport] = useState<FullAuditReport | null>(null);
@@ -355,86 +624,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     showToast(`Audit completed: ${report.passedCount}/${report.totalTests} tests passed in ${report.durationMs}ms.`);
   };
 
-  // New Event Form State
-  const [eventForm, setEventForm] = useState({
-    name: '',
-    officialTitle: '',
-    circuit: '',
-    location: '',
-    country: '',
-    countryCode: 'AE',
-    flag: '🇦🇪',
-    dates: 'Dec 04 - Dec 06, 2026',
-    startDate: '2026-12-04',
-    endDate: '2026-12-06',
-    round: 24,
-    season: 2026,
-    timezone: 'Asia/Dubai',
-    banner: 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?auto=format&fit=crop&w=1400&q=80',
-    circuitMapSvg: '',
-    description: 'Official Formula 1 Etihad Airways Abu Dhabi Grand Prix season finale at Yas Marina Circuit featuring shaded grandstands, VIP hospitality, and Yasalam After-Race Concerts at Etihad Park.',
-    status: 'published' as const,
-    startingPrice: 350,
-    featured: true,
-    lapDistance: '5.281 km',
-    numberOfLaps: 58,
-    raceDistance: '306.183 km',
-    lapRecord: {
-      time: '1:26.103',
-      driver: 'Max Verstappen',
-      year: 2021
-    },
-    schedule: [
-      {
-        day: 'Friday',
-        date: 'Dec 04, 2026',
-        sessions: [
-          { name: 'Practice 1', time: '13:30 - 14:30', type: 'practice' as const },
-          { name: 'Practice 2 (Twilight)', time: '17:00 - 18:00', type: 'practice' as const },
-          { name: 'Yasalam After-Race Concert (Etihad Park)', time: '20:30 - 23:30', type: 'concert' as const }
-        ]
-      },
-      {
-        day: 'Saturday',
-        date: 'Dec 05, 2026',
-        sessions: [
-          { name: 'Practice 3', time: '14:30 - 15:30', type: 'practice' as const },
-          { name: 'Qualifying (Under Floodlights)', time: '18:00 - 19:00', type: 'qualifying' as const },
-          { name: 'Yasalam After-Race Concert (Etihad Park)', time: '20:30 - 23:45', type: 'concert' as const }
-        ]
-      },
-      {
-        day: 'Sunday',
-        date: 'Dec 06, 2026',
-        sessions: [
-          { name: 'Abu Dhabi Grand Prix Finale (58 Laps)', time: '17:00 - 19:00', type: 'race' as const },
-          { name: 'Season Finale After-Race Concert (Etihad Park)', time: '21:00 - 00:00', type: 'concert' as const }
-        ]
-      }
-    ]
-  });
+  // New Event Form State (Strictly empty/neutral — no hardcoded event defaults)
+  const [eventForm, setEventForm] = useState(() => createEmptyEventForm());
 
-  // New Ticket Form State
-  const [ticketForm, setTicketForm] = useState({
-    name: '',
-    eventId: events[0]?.id || '',
-    category: 'grandstand' as TicketCategory,
-    raceDay: '3-Day Package' as RaceDayOption,
-    section: 'Main Grandstand Shaded',
-    description: 'Premium shaded grandstand at Yas Marina Circuit in Abu Dhabi with views of the starting grid, pit lane, podium ceremony, and Yasalam After-Race Concert access at Etihad Park.',
-    price: 490,
-    fee: 25,
-    capacity: 250,
-    availableQuantity: 250,
-    features: 'Shaded Grandstand Seating, Yasalam After-Race Concert Access, F1 Fanzone & Oasis Entry, Mobile Ticket Transfer',
-    isAssignedSeating: true,
-    deliveryType: 'instant_eticket' as const,
-    status: 'available' as const,
-    maxPerOrder: 8,
-    imageUrl: '',
-    vatIncluded: true,
-    vatRate: 5
-  });
+  // New Ticket Form State (Strictly empty/neutral — no hardcoded Abu Dhabi GP defaults)
+  const [ticketForm, setTicketForm] = useState<TicketFormState>(() =>
+    createEmptyTicketForm(events[0]?.id || '', events[0]?.eventType || 'motorsport')
+  );
+
+  // Hero Banner Form State
+  const [heroBannerForm, setHeroBannerForm] = useState<Omit<HeroBanner, 'id'>>(() =>
+    createEmptyHeroBannerForm()
+  );
+
+  // Ticket Package Form State
+  const [packageForm, setPackageForm] = useState<Omit<TicketPackage, 'id'>>(() =>
+    createEmptyPackageForm(events[0]?.id || '')
+  );
 
   // Category Form State
   const [categoryForm, setCategoryForm] = useState<{
@@ -442,12 +648,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     slug: string;
     description: string;
     badgeColor: string;
+    eventType: EventTypeKind;
+    visibleOnHomepage: boolean;
+    displayOrder: number;
     raceDayOptions: string[];
   }>({
     name: '',
     slug: '',
     description: '',
     badgeColor: '#0B1F3A',
+    eventType: 'motorsport',
+    visibleOnHomepage: true,
+    displayOrder: 1,
     raceDayOptions: [...raceDayOptions],
   });
   const [newCategoryRaceDayInput, setNewCategoryRaceDayInput] = useState('');
@@ -488,7 +700,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   // Keep default eventId synced when events load from Firestore
   useEffect(() => {
     if (!ticketForm.eventId && events.length > 0) {
-      setTicketForm((prev) => ({ ...prev, eventId: events[0].id }));
+      setTicketForm((prev) => ({
+        ...prev,
+        eventId: events[0].id,
+        eventType: events[0].eventType || 'motorsport',
+      }));
     }
   }, [events, ticketForm.eventId]);
 
@@ -497,107 +713,231 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     e.preventDefault();
     if (uploadingField) return;
     if (editingEvent) {
-      if (editingEvent.banner.startsWith('blob:') || editingEvent.circuitMapSvg?.startsWith('blob:')) {
-        setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
+      const hasBlob =
+        editingEvent.banner?.startsWith('blob:') ||
+        editingEvent.thumbnailImage?.startsWith('blob:') ||
+        editingEvent.listingImage?.startsWith('blob:') ||
+        editingEvent.detailBannerImage?.startsWith('blob:') ||
+        editingEvent.circuitMapSvg?.startsWith('blob:');
+      if (hasBlob) {
+        setUploadError('Please wait for the image upload to finish before saving.');
         return;
       }
-      updateEvent(editingEvent);
+      const venueResolved = (editingEvent.venueName || editingEvent.circuit || '').trim();
+      const cityResolved = (editingEvent.city || editingEvent.location || '').trim();
+      const detailBannerResolved = (editingEvent.detailBannerImage || editingEvent.banner || '').trim();
+      updateEvent({
+        ...editingEvent,
+        venueName: venueResolved,
+        circuit: venueResolved,
+        city: cityResolved,
+        location: cityResolved,
+        subtitle: editingEvent.subtitle || editingEvent.officialTitle || '',
+        officialTitle: editingEvent.subtitle || editingEvent.officialTitle || editingEvent.name,
+        detailBannerImage: detailBannerResolved,
+        banner: detailBannerResolved,
+      });
       setEditingEvent(null);
       setUploadError(null);
-      showToast(`Event "${editingEvent.name}" updated and saved to Firestore.`);
+      showToast(`Event "${editingEvent.name}" updated and saved.`);
     }
   };
 
   const handleCreateEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (uploadingField || !eventForm.name.trim()) return;
-    if (eventForm.banner.startsWith('blob:') || eventForm.circuitMapSvg?.startsWith('blob:')) {
-      setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
+    const hasBlob =
+      eventForm.banner?.startsWith('blob:') ||
+      eventForm.thumbnailImage?.startsWith('blob:') ||
+      eventForm.listingImage?.startsWith('blob:') ||
+      eventForm.detailBannerImage?.startsWith('blob:') ||
+      eventForm.circuitMapSvg?.startsWith('blob:');
+    if (hasBlob) {
+      setUploadError('Please wait for the image upload to finish before saving.');
       return;
     }
-    createEvent(eventForm);
+    const venueResolved = (eventForm.venueName || eventForm.circuit || '').trim();
+    const cityResolved = (eventForm.city || eventForm.location || '').trim();
+    const detailBannerResolved = (eventForm.detailBannerImage || eventForm.banner || '').trim();
+    const datesResolved =
+      eventForm.dates.trim() ||
+      (eventForm.startDate && eventForm.endDate
+        ? `${eventForm.startDate} - ${eventForm.endDate}`
+        : eventForm.startDate || 'Dates TBA');
+
+    createEvent({
+      ...eventForm,
+      venueName: venueResolved,
+      circuit: venueResolved,
+      city: cityResolved,
+      location: cityResolved,
+      dates: datesResolved,
+      subtitle: eventForm.subtitle || eventForm.officialTitle || '',
+      officialTitle: eventForm.subtitle || eventForm.officialTitle || eventForm.name,
+      detailBannerImage: detailBannerResolved,
+      banner: detailBannerResolved,
+    });
     setIsAddingEvent(false);
     setUploadError(null);
-    showToast(`Event "${eventForm.name}" created and saved to Firestore.`);
-    // Reset form
-    setEventForm({
-      ...eventForm,
-      name: '',
-      circuit: '',
-      location: '',
-      country: '',
-      circuitMapSvg: ''
-    });
+    showToast(`Event "${eventForm.name}" created and saved.`);
+    setEventForm(createEmptyEventForm());
   };
 
   const handleDeleteEvent = (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to delete event "${name}"? All associated tickets will also be deleted.`)) {
+    const linkedTicketsCount = tickets.filter((t) => t.eventId === id).length;
+    const msg =
+      linkedTicketsCount > 0
+        ? `Are you sure you want to delete event "${name}"? Its ${linkedTicketsCount} associated ticket(s) will also be removed.`
+        : `Are you sure you want to delete event "${name}"?`;
+    if (window.confirm(msg)) {
       deleteEvent(id);
       showToast(`Event "${name}" deleted.`);
     }
   };
 
-  // Handle Save Ticket
+  // Handle Save Ticket (Full Edit across all 3 sections)
   const handleSaveTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (uploadingField) return;
     if (editingTicket) {
-      if (editingTicket.imageUrl?.startsWith('blob:')) {
-        setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
+      if (
+        editingTicket.imageUrl?.startsWith('blob:') ||
+        editingTicket.coverImage?.startsWith('blob:') ||
+        editingTicket.packageImage?.startsWith('blob:')
+      ) {
+        setUploadError('Please wait for the image upload to finish before saving.');
         return;
       }
-      updateTicket(editingTicket);
+      const coverResolved = (editingTicket.coverImage || editingTicket.imageUrl || '').trim();
+      updateTicket({
+        ...editingTicket,
+        coverImage: coverResolved,
+        imageUrl: coverResolved,
+        capacity: Math.max(
+          Number(editingTicket.capacity) || 0,
+          Number(editingTicket.availableQuantity) || 0
+        ),
+        availableQuantity: Math.max(0, Number(editingTicket.availableQuantity) || 0),
+      });
       setEditingTicket(null);
       setUploadError(null);
-      showToast(`Ticket "${editingTicket.name}" updated and saved to Firestore.`);
+      showToast(`Ticket "${editingTicket.name}" updated and saved.`);
     }
   };
 
   const handleCreateTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (uploadingField || !ticketForm.name.trim()) return;
-    if (ticketForm.imageUrl.startsWith('blob:')) {
-      setUploadError('Please wait for the Cloudinary image upload to finish before saving.');
+    if (
+      ticketForm.imageUrl.startsWith('blob:') ||
+      ticketForm.coverImage.startsWith('blob:') ||
+      ticketForm.packageImage.startsWith('blob:')
+    ) {
+      setUploadError('Please wait for the image upload to finish before saving.');
       return;
     }
-    const targetEventId = ticketForm.eventId || events[0]?.id || 'gp-abu-dhabi-2026';
+    const targetEventId = ticketForm.eventId || events[0]?.id || '';
+    const parentEvent = events.find((ev) => ev.id === targetEventId);
+    const resolvedEventType: EventTypeKind =
+      ticketForm.eventType || parentEvent?.eventType || 'motorsport';
     const targetCategory = ticketForm.category || categories[0]?.slug || 'grandstand';
     const allowedDays = getRaceDayOptionsForCategory(targetCategory);
-    const targetRaceDay = ticketForm.raceDay || allowedDays[0] || '3-Day Package';
-    const featuresArray = ticketForm.features
-      .split(',')
-      .map((f) => f.trim())
-      .filter(Boolean);
+    const targetRaceDay = ticketForm.raceDay || allowedDays[0] || 'General Access';
+    const coverResolved = (ticketForm.coverImage || ticketForm.imageUrl || '').trim();
+
+    const selectedPkg = ticketForm.packageId
+      ? ticketPackages.find((p) => p.id === ticketForm.packageId)
+      : undefined;
 
     const created = createTicket({
       ...ticketForm,
       eventId: targetEventId,
+      eventType: resolvedEventType,
       category: targetCategory,
       raceDay: targetRaceDay,
-      section: ticketForm.section.trim() || 'Main Grandstand Shaded',
+      section:
+        ticketForm.section.trim() ||
+        ticketForm.motorsportDetails.grandstand ||
+        ticketForm.concertDetails.seatingSection ||
+        ticketForm.sportsDetails.stand ||
+        ticketForm.ticketType ||
+        'General Access',
+      coverImage: coverResolved,
+      imageUrl: coverResolved,
+      packageImage: ticketForm.packageImage || selectedPkg?.imageUrl || '',
+      packageName: ticketForm.packageName || selectedPkg?.name || '',
+      packageDescription: ticketForm.packageDescription || selectedPkg?.description || '',
       capacity: Math.max(Number(ticketForm.capacity) || 0, Number(ticketForm.availableQuantity) || 0),
       availableQuantity: Math.max(0, Number(ticketForm.availableQuantity) || 0),
-      features: featuresArray
     });
     setIsAddingTicket(false);
     setUploadError(null);
-    showToast(`Ticket "${created.name}" saved to Firestore & LocalStorage cache.`);
-    setTicketForm({
-      ...ticketForm,
-      eventId: targetEventId,
-      category: targetCategory,
-      raceDay: targetRaceDay,
-      name: '',
-      section: 'Main Grandstand Shaded',
-      price: 350,
-      imageUrl: ''
-    });
+    showToast(`Ticket "${created.name}" created and saved.`);
+    setTicketForm(createEmptyTicketForm(targetEventId, resolvedEventType));
   };
 
   const handleDeleteTicket = (id: string, name: string) => {
     if (window.confirm(`Are you sure you want to delete ticket "${name}"?`)) {
       deleteTicket(id);
       showToast(`Ticket "${name}" deleted.`);
+    }
+  };
+
+  // Hero Banner Handlers
+  const handleCreateHeroBanner = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploadingField || !heroBannerForm.title.trim()) return;
+    if (!heroBannerForm.desktopImage.trim()) {
+      setUploadError('Please upload or provide a Desktop Hero Banner image.');
+      return;
+    }
+    const created = createHeroBanner(heroBannerForm);
+    setIsAddingHeroBanner(false);
+    setUploadError(null);
+    showToast(`Homepage Hero Banner "${created.title}" created.`);
+    setHeroBannerForm(createEmptyHeroBannerForm());
+  };
+
+  const handleSaveHeroBanner = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploadingField || !editingHeroBanner) return;
+    updateHeroBanner(editingHeroBanner);
+    setEditingHeroBanner(null);
+    setUploadError(null);
+    showToast(`Homepage Hero Banner "${editingHeroBanner.title}" updated.`);
+  };
+
+  const handleDeleteHeroBanner = (id: string, title: string) => {
+    if (window.confirm(`Delete homepage hero banner "${title}"?`)) {
+      deleteHeroBanner(id);
+      showToast(`Hero banner "${title}" deleted.`);
+    }
+  };
+
+  // Ticket Package Handlers
+  const handleCreatePackage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploadingField || !packageForm.name.trim()) return;
+    const created = createTicketPackage(packageForm);
+    setIsAddingPackage(false);
+    setUploadError(null);
+    showToast(`Ticket Package "${created.name}" created.`);
+    setPackageForm(createEmptyPackageForm(events[0]?.id || ''));
+  };
+
+  const handleSavePackage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploadingField || !editingPackage) return;
+    updateTicketPackage(editingPackage);
+    setEditingPackage(null);
+    setUploadError(null);
+    showToast(`Ticket Package "${editingPackage.name}" updated.`);
+  };
+
+  const handleDeletePackage = (id: string, name: string) => {
+    if (window.confirm(`Delete ticket package "${name}"?`)) {
+      deleteTicketPackage(id);
+      showToast(`Ticket package "${name}" deleted.`);
     }
   };
 
@@ -608,6 +948,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       slug: '',
       description: '',
       badgeColor: '#0B1F3A',
+      eventType: 'motorsport',
+      visibleOnHomepage: true,
+      displayOrder: categories.length + 1,
       raceDayOptions: [...raceDayOptions],
     });
     setNewCategoryRaceDayInput('');
@@ -617,6 +960,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const openEditCategoryModal = (cat: EventCategory) => {
     setEditingCategory({
       ...cat,
+      eventType: cat.eventType || 'motorsport',
+      visibleOnHomepage: cat.visibleOnHomepage ?? true,
+      displayOrder: cat.displayOrder ?? 1,
       raceDayOptions:
         Array.isArray(cat.raceDayOptions) && cat.raceDayOptions.length > 0
           ? [...cat.raceDayOptions]
@@ -637,17 +983,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       slug,
       description: categoryForm.description,
       badgeColor: categoryForm.badgeColor,
+      eventType: categoryForm.eventType,
+      visibleOnHomepage: categoryForm.visibleOnHomepage,
+      displayOrder: categoryForm.displayOrder,
       raceDayOptions: cleanedDays.length > 0 ? cleanedDays : [...raceDayOptions],
     });
     setIsAddingCategory(false);
-    showToast(`Category "${categoryForm.name}" added with ${cleanedDays.length || raceDayOptions.length} race day option(s).`);
-    setCategoryForm({
-      name: '',
-      slug: '',
-      description: '',
-      badgeColor: '#0B1F3A',
-      raceDayOptions: [...raceDayOptions],
-    });
+    showToast(`Category "${categoryForm.name}" created.`);
     setNewCategoryRaceDayInput('');
   };
 
@@ -663,7 +1005,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       });
       setEditingCategory(null);
       setEditCategoryRaceDayInput('');
-      showToast(`Category "${editingCategory.name}" and its race day options updated.`);
+      showToast(`Category "${editingCategory.name}" updated.`);
     }
   };
 
@@ -678,13 +1020,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     const trimmed = globalRaceDayInput.trim();
     if (!trimmed) return;
     if (raceDayOptions.includes(trimmed)) {
-      showToast(`Race day option "${trimmed}" already exists.`);
+      showToast(`Session/day option "${trimmed}" already exists.`);
       return;
     }
     const next = [...raceDayOptions, trimmed];
     updateRaceDayOptions(next);
     setGlobalRaceDayInput('');
-    showToast(`Added race day option "${trimmed}".`);
+    showToast(`Added session/day option "${trimmed}".`);
   };
 
   const handleSaveGlobalRaceDayEdit = (idx: number) => {
@@ -693,7 +1035,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     const oldVal = raceDayOptions[idx];
     const next = raceDayOptions.map((opt, i) => (i === idx ? trimmed : opt));
     updateRaceDayOptions(next);
-    // Sync across categories that used the old option label
     categories.forEach((cat) => {
       if (Array.isArray(cat.raceDayOptions) && cat.raceDayOptions.includes(oldVal)) {
         updateCategory({
@@ -704,17 +1045,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     });
     setEditingGlobalRaceDayIdx(null);
     setEditingGlobalRaceDayValue('');
-    showToast(`Updated race day option "${oldVal}" → "${trimmed}".`);
+    showToast(`Updated option "${oldVal}" → "${trimmed}".`);
   };
 
   const handleRemoveGlobalRaceDayOption = (optToRemove: string) => {
     if (raceDayOptions.length <= 1) {
-      showToast('At least one race day option must remain.');
+      showToast('At least one session/day option must remain.');
       return;
     }
     const next = raceDayOptions.filter((o) => o !== optToRemove);
     updateRaceDayOptions(next);
-    showToast(`Removed race day option "${optToRemove}".`);
+    showToast(`Removed session/day option "${optToRemove}".`);
   };
 
   // Handle Email Sending
@@ -789,7 +1130,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       return (
         t.name.toLowerCase().includes(q) ||
         t.section.toLowerCase().includes(q) ||
-        t.raceDay.toLowerCase().includes(q)
+        t.raceDay.toLowerCase().includes(q) ||
+        (t.ticketType || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -797,14 +1139,69 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
   // Filtered Events
   const filteredEvents = events.filter((e) => {
+    if (eventTypeFilter !== 'all' && (e.eventType || 'motorsport') !== eventTypeFilter) {
+      return false;
+    }
     if (!eventSearch.trim()) return true;
     const q = eventSearch.toLowerCase();
     return (
       e.name.toLowerCase().includes(q) ||
-      e.circuit.toLowerCase().includes(q) ||
+      (e.venueName || e.circuit || '').toLowerCase().includes(q) ||
+      (e.city || e.location || '').toLowerCase().includes(q) ||
       e.country.toLowerCase().includes(q)
     );
   });
+
+  // Aggregated Customers Directory from Orders
+  const customerRecords = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        email: string;
+        name: string;
+        phone: string;
+        country: string;
+        ordersCount: number;
+        ticketsCount: number;
+        totalSpent: number;
+        lastOrderAt: string;
+      }
+    >();
+    orders.forEach((o) => {
+      const key = (o.customerEmail || '').toLowerCase().trim();
+      if (!key) return;
+      const existing = map.get(key);
+      const validSpend = o.status !== 'refunded' ? o.total : 0;
+      if (!existing) {
+        map.set(key, {
+          email: o.customerEmail,
+          name: o.customerName,
+          phone: o.customerPhone || '—',
+          country: o.customerCountry || '—',
+          ordersCount: 1,
+          ticketsCount: o.tickets.length,
+          totalSpent: validSpend,
+          lastOrderAt: o.createdAt,
+        });
+      } else {
+        existing.ordersCount += 1;
+        existing.ticketsCount += o.tickets.length;
+        existing.totalSpent += validSpend;
+        if (o.createdAt > existing.lastOrderAt) {
+          existing.lastOrderAt = o.createdAt;
+        }
+      }
+    });
+    return Array.from(map.values()).filter((c) => {
+      if (!customerSearch.trim()) return true;
+      const q = customerSearch.toLowerCase();
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.country.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, customerSearch]);
 
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
@@ -1006,24 +1403,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         {/* Sidebar */}
         <aside className="w-full md:w-64 bg-white border-r border-[#E2E8F0] p-4 space-y-1 shrink-0">
           {[
-            { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
-            { id: 'events', label: 'Events', icon: Calendar, badge: events.length },
-            { id: 'tickets', label: 'Tickets & Verification', icon: Ticket, badge: tickets.length },
-            { id: 'ledger', label: 'Inventory Ledger', icon: Database, badge: inventoryLedger.length },
-            { id: 'categories', label: 'Categories & Sectors', icon: Layers, badge: categories.length },
-            { id: 'orders', label: 'Bookings & Orders', icon: ShoppingBag, badge: orders.length },
-            { id: 'emails', label: 'Email Writing & Queue', icon: Mail, badge: emailJobs.length },
-            { id: 'discounts', label: 'Promo & Discounts', icon: Tag, badge: discounts.length },
-            { id: 'audit', label: 'Audit Security Log', icon: History, badge: auditLogs.length },
-            { id: 'qa_runner', label: 'QA Lifecycle Audit', icon: Play },
-            { id: 'system', label: 'System & API Health', icon: ShieldCheck }
+            { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard },
+            { id: 'events', label: '2. Events', icon: Calendar, badge: events.length },
+            { id: 'categories', label: '3. Event Categories', icon: Layers, badge: categories.length },
+            { id: 'tickets', label: '4. Tickets', icon: Ticket, badge: tickets.length },
+            { id: 'packages', label: '5. Ticket Packages', icon: Package, badge: ticketPackages.length },
+            { id: 'hero_banners', label: '6. Homepage Hero Banners', icon: Sparkles, badge: heroBanners.length },
+            { id: 'media', label: '7. Media Management', icon: ImageIcon },
+            { id: 'customers', label: '8. Customers', icon: Users, badge: customerRecords.length },
+            { id: 'orders', label: '9. Orders', icon: ShoppingBag, badge: orders.length },
+            { id: 'ledger', label: '10. Transactions & Ledger', icon: Database, badge: inventoryLedger.length },
+            { id: 'discounts', label: '11. Marketing & Promos', icon: Tag, badge: discounts.length },
+            { id: 'emails', label: '12. Email Dispatch Logs', icon: Mail, badge: emailJobs.length },
+            { id: 'audit', label: '13. Audit Security Log', icon: History, badge: auditLogs.length },
+            { id: 'qa_runner', label: '14. QA Lifecycle Audit', icon: Play },
+            { id: 'system', label: '15. Settings & Health', icon: ShieldCheck }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => setActiveTab(tab.id as AdminTabKey)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer text-left ${
                   isActive
                     ? 'bg-[#123B67] text-white shadow-xs'
@@ -1059,7 +1460,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   Executive Dashboard
                 </h2>
                 <p className="text-xs text-[#64748B] mt-1">
-                  Live commerce metrics from Cloud Firestore and verified Stripe transactions.
+                  Live commerce metrics across all events, ticket categories, hero banners, and verified Stripe transactions.
                 </p>
               </div>
 
@@ -1075,7 +1476,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   </div>
                   <div className="text-[11px] text-[#15803D] mt-1 flex items-center gap-1 font-semibold">
                     <TrendingUp className="w-3 h-3" />
-                    <span>+18.4% live pace</span>
+                    <span>Verified Stripe Revenue</span>
                   </div>
                 </div>
 
@@ -1114,9 +1515,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     {totalInventoryRemaining}
                   </div>
                   <div className="text-[11px] text-[#64748B] mt-1">
-                    Available grandstand seats
+                    Available seats & passes
                   </div>
                 </div>
+              </div>
+
+              {/* Quick Actions Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <button
+                  onClick={() => {
+                    setActiveTab('events');
+                    setIsAddingEvent(true);
+                  }}
+                  className="p-3.5 bg-white border border-[#E2E8F0] hover:border-[#123B67] rounded-xl text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5 text-[#123B67]" />
+                    <span>Create New Event</span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">F1, Concert, Festival, Sports, Custom</p>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveTab('tickets');
+                    setIsAddingTicket(true);
+                  }}
+                  className="p-3.5 bg-white border border-[#E2E8F0] hover:border-[#123B67] rounded-xl text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5 text-[#123B67]" />
+                    <span>Create New Ticket</span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">3-section category-aware form</p>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveTab('hero_banners');
+                    setIsAddingHeroBanner(true);
+                  }}
+                  className="p-3.5 bg-white border border-[#E2E8F0] hover:border-[#123B67] rounded-xl text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#123B67]" />
+                    <span>Add Hero Banner</span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">Independent homepage hero slide</p>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveTab('packages');
+                    setIsAddingPackage(true);
+                  }}
+                  className="p-3.5 bg-white border border-[#E2E8F0] hover:border-[#123B67] rounded-xl text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-[#123B67]" />
+                    <span>Create Ticket Package</span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1">VIP, Hospitality, Platinum, Custom</p>
+                </button>
               </div>
 
               {/* Recent Orders Overview */}
@@ -1154,7 +1611,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           <td className="py-3 font-mono font-bold text-[#111827]">{formatPrice(o.total)}</td>
                           <td className="py-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              o.status === 'confirmed' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-red-50 text-red-600'
+                              o.status === 'confirmed' || o.status === 'paid' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-red-50 text-red-600'
                             }`}>
                               {o.status}
                             </span>
@@ -1184,19 +1641,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
-                    Events ({filteredEvents.length})
+                    Dynamic Events ({filteredEvents.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Manage event listings, dates, venues/circuits, starting prices, and banner visuals.
+                    Create and manage independent events across Formula 1 & Motorsports, Concerts, Festivals, Sports, Conferences, and Custom categories.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <select
+                    value={eventTypeFilter}
+                    onChange={(e) => setEventTypeFilter(e.target.value)}
+                    className="px-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Event Types</option>
+                    {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((kind) => (
+                      <option key={kind} value={kind}>
+                        {EVENT_TYPE_LABELS[kind]}
+                      </option>
+                    ))}
+                  </select>
+
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      placeholder="Search events..."
+                      placeholder="Search events, venues, cities..."
                       value={eventSearch}
                       onChange={(e) => setEventSearch(e.target.value)}
                       className="pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
@@ -1204,11 +1674,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   </div>
 
                   <button
-                    onClick={() => setIsAddingEvent(true)}
+                    onClick={() => {
+                      setEventForm(createEmptyEventForm());
+                      setIsAddingEvent(true);
+                    }}
                     className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Add Event</span>
+                    <span>Create Event</span>
                   </button>
                 </div>
               </div>
@@ -1218,68 +1691,124 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
-                      <th className="p-3.5">Round</th>
-                      <th className="p-3.5">Event Name</th>
-                      <th className="p-3.5">Venue / Circuit & Location</th>
-                      <th className="p-3.5">Dates</th>
+                      <th className="p-3.5">Event & Media</th>
+                      <th className="p-3.5">Category / Type</th>
+                      <th className="p-3.5">Venue & Location</th>
+                      <th className="p-3.5">Schedule</th>
                       <th className="p-3.5">Starting Price</th>
                       <th className="p-3.5">Status</th>
                       <th className="p-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
-                    {filteredEvents.map((evt) => (
-                      <tr key={evt.id} className="hover:bg-[#F5F7FA]">
-                        <td className="p-3.5 font-mono font-bold text-[#163A63]">R{evt.round}</td>
-                        <td className="p-3.5">
-                          <div className="font-bold text-[#0B1F3A] flex items-center gap-1.5">
-                            <span>{evt.flag}</span>
-                            <span>{evt.name}</span>
-                          </div>
-                          {evt.featured && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.2 bg-[#123B67]/10 text-[#123B67] rounded text-[10px] font-bold">
-                              Featured Race
+                    {filteredEvents.map((evt) => {
+                      const thumb = evt.thumbnailImage || evt.listingImage || evt.detailBannerImage || evt.banner;
+                      const typeLabel = EVENT_TYPE_LABELS[evt.eventType || 'motorsport'] || 'Event';
+                      return (
+                        <tr key={evt.id} className="hover:bg-[#F5F7FA]">
+                          <td className="p-3.5">
+                            <div className="flex items-center gap-3">
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt={evt.name}
+                                  className="w-14 h-10 object-cover rounded border border-[#E2E8F0] shrink-0"
+                                />
+                              ) : (
+                                <div className="w-14 h-10 rounded bg-[#0B1F3A] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                                  NO IMG
+                                </div>
+                              )}
+                              <div>
+                                <div className="font-bold text-[#0B1F3A] flex items-center gap-1.5">
+                                  {evt.flag && <span>{evt.flag}</span>}
+                                  <span>{evt.name}</span>
+                                </div>
+                                <div className="text-[10px] text-[#64748B] font-mono">/events/{evt.slug}</div>
+                                {evt.featured && (
+                                  <span className="inline-block mt-0.5 px-1.5 py-0.2 bg-[#123B67]/10 text-[#123B67] rounded text-[10px] font-bold">
+                                    Featured Event
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="p-3.5">
+                            <span className="px-2 py-0.5 bg-[#0B1F3A]/10 text-[#0B1F3A] rounded text-[10px] font-bold uppercase">
+                              {evt.categoryName || typeLabel}
                             </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-[#64748B]">
-                          <div>{evt.circuit}</div>
-                          <div className="text-[11px]">{evt.location}, {evt.country}</div>
-                        </td>
-                        <td className="p-3.5 text-[#111827]">{evt.dates}</td>
-                        <td className="p-3.5 font-mono font-bold text-[#111827]">{formatPrice(evt.startingPrice)}</td>
-                        <td className="p-3.5">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#15803D]/10 text-[#15803D]">
-                            {evt.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                            {evt.organizer && (
+                              <div className="text-[10px] text-[#64748B] mt-0.5">Org: {evt.organizer}</div>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-[#64748B]">
+                            <div className="font-semibold text-[#0B1F3A]">{evt.venueName || evt.circuit || '—'}</div>
+                            <div className="text-[11px]">{evt.city || evt.location}{evt.country ? `, ${evt.country}` : ''}</div>
+                          </td>
+                          <td className="p-3.5 text-[#111827]">
+                            <div>{evt.dates}</div>
+                            {(evt.startTime || evt.endTime) && (
+                              <div className="text-[10px] text-[#64748B] font-mono">
+                                {evt.startTime}{evt.endTime ? ` - ${evt.endTime}` : ''} ({evt.timezone})
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-3.5 font-mono font-bold text-[#111827]">{formatPrice(evt.startingPrice)}</td>
+                          <td className="p-3.5">
                             <button
-                              onClick={() => setSelectedEventDetails(evt)}
-                              title="Inspect Event"
-                              className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded cursor-pointer"
+                              type="button"
+                              onClick={() => {
+                                const nextStatus = evt.status === 'published' ? 'draft' : 'published';
+                                updateEvent({ ...evt, status: nextStatus });
+                                showToast(`Event "${evt.name}" is now ${nextStatus}.`);
+                              }}
+                              title="Click to toggle Published / Draft"
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                                evt.status === 'published'
+                                  ? 'bg-[#15803D]/10 text-[#15803D]'
+                                  : evt.status === 'draft'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              {evt.status}
                             </button>
-                            <button
-                              onClick={() => setEditingEvent(evt)}
-                              title="Edit Event"
-                              className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteEvent(evt.id, evt.name)}
-                              title="Delete Event"
-                              className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="p-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => navigate(`/events/${evt.slug}`)}
+                                title="View Public Event Page"
+                                className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setSelectedEventDetails(evt)}
+                                title="Inspect Event"
+                                className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setEditingEvent(evt)}
+                                title="Edit Event"
+                                className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteEvent(evt.id, evt.name)}
+                                title="Delete Event"
+                                className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1297,16 +1826,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     Tickets & Inventory ({filteredTickets.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Manage covered grandstands, hill admission passes, VIP tiers, and real-time seat capacities.
+                    Manage event tickets, independent ticket cover & package visuals, features, benefits, dynamic category-specific fields, and seat stock.
                   </p>
                 </div>
 
                 <button
-                  onClick={() => setIsAddingTicket(true)}
+                  onClick={() => {
+                    const defaultEvt = events[0];
+                    setTicketForm(createEmptyTicketForm(defaultEvt?.id || '', defaultEvt?.eventType || 'motorsport'));
+                    setIsAddingTicket(true);
+                  }}
                   className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 self-start sm:self-auto"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add Ticket</span>
+                  <span>Create Ticket</span>
                 </button>
               </div>
 
@@ -1338,244 +1871,279 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <>
                   {/* Filters toolbar */}
                   <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4 flex flex-wrap items-center gap-3">
-                <div className="flex-1 min-w-[200px] relative">
-                  <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Search ticket name, grandstand, day..."
-                    value={ticketSearch}
-                    onChange={(e) => setTicketSearch(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
-                  />
-                </div>
+                    <div className="flex-1 min-w-[200px] relative">
+                      <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Search ticket name, section, type, day..."
+                        value={ticketSearch}
+                        onChange={(e) => setTicketSearch(e.target.value)}
+                        className="w-full pl-8 pr-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
+                      />
+                    </div>
 
-                <div className="w-48">
-                  <select
-                    value={ticketEventFilter}
-                    onChange={(e) => setTicketEventFilter(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">All Events</option>
-                    {events.map((evt) => (
-                      <option key={evt.id} value={evt.id}>
-                        {evt.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <div className="w-48">
+                      <select
+                        value={ticketEventFilter}
+                        onChange={(e) => setTicketEventFilter(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">All Events</option>
+                        {events.map((evt) => (
+                          <option key={evt.id} value={evt.id}>
+                            {evt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                <div className="w-44">
-                  <select
-                    value={ticketCategoryFilter}
-                    onChange={(e) => setTicketCategoryFilter(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
-                  >
-                    <option value="all">All Categories</option>
-                    <option value="grandstand">Covered Grandstand</option>
-                    <option value="general_admission">General Admission</option>
-                    <option value="weekend_bundle">Weekend 3-Day Bundle</option>
-                    <option value="vip_hospitality">VIP Hospitality</option>
-                    <option value="concert">Concert Access</option>
-                  </select>
-                </div>
-              </div>
+                    <div className="w-44">
+                      <select
+                        value={ticketCategoryFilter}
+                        onChange={(e) => setTicketCategoryFilter(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">All Categories</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.slug}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              {/* Tickets Table */}
-              <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
-                      <th className="p-3.5">Ticket Name</th>
-                      <th className="p-3.5">Category & Sector</th>
-                      <th className="p-3.5">Race Day</th>
-                      <th className="p-3.5">Price</th>
-                      <th className="p-3.5">Inventory</th>
-                      <th className="p-3.5">Status</th>
-                      <th className="p-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E2E8F0]">
-                    {filteredTickets.map((t) => (
-                      <tr key={t.id} className="hover:bg-[#F5F7FA]">
-                        <td className="p-3.5">
-                          <div className="font-bold text-[#0B1F3A]">{t.name}</div>
-                          <div className="text-[11px] text-[#64748B]">{t.deliveryType}</div>
-                        </td>
-                        <td className="p-3.5">
-                          <span className="font-mono text-[11px] uppercase bg-[#123B67]/10 text-[#123B67] px-2 py-0.5 rounded font-bold">
-                            {t.category}
-                          </span>
-                          <div className="text-[11px] text-[#64748B] mt-0.5">{t.section}</div>
-                        </td>
-                        <td className="p-3.5 font-medium text-[#111827]">{t.raceDay}</td>
-                        <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
-                          {formatPrice(t.price)}
-                          <span className="text-[10px] text-[#64748B] block font-normal">+ {formatPrice(t.fee)} fee</span>
-                        </td>
-                        <td className="p-3.5">
-                          <div className="font-mono font-bold text-[#111827]">
-                            {t.availableQuantity} / {t.capacity}
-                          </div>
-                          <div className="w-24 h-1.5 bg-[#E2E8F0] rounded-full mt-1 overflow-hidden">
-                            <div
-                              className="h-full bg-[#15803D]"
-                              style={{ width: `${Math.min(100, (t.availableQuantity / t.capacity) * 100)}%` }}
-                            />
-                          </div>
-                        </td>
-                        <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            t.status === 'available' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-amber-50 text-amber-700'
-                          }`}>
-                            {t.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => setEditingTicket(t)}
-                              title="Edit Ticket"
-                              className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteTicket(t.id, t.name)}
-                              title="Delete Ticket"
-                              className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
+                  {/* Tickets Table */}
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
+                          <th className="p-3.5">Ticket & Independent Media</th>
+                          <th className="p-3.5">Event & Type</th>
+                          <th className="p-3.5">Category & Section</th>
+                          <th className="p-3.5">Day / Session</th>
+                          <th className="p-3.5">Price & VAT</th>
+                          <th className="p-3.5">Inventory</th>
+                          <th className="p-3.5">Status</th>
+                          <th className="p-3.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0]">
+                        {filteredTickets.map((t) => {
+                          const parentEvt = events.find((e) => e.id === t.eventId);
+                          const cover = t.coverImage || t.imageUrl || t.packageImage;
+                          return (
+                            <tr key={t.id} className="hover:bg-[#F5F7FA]">
+                              <td className="p-3.5">
+                                <div className="flex items-center gap-3">
+                                  {cover ? (
+                                    <img
+                                      src={cover}
+                                      alt={t.name}
+                                      className="w-12 h-9 object-cover rounded border border-[#E2E8F0] shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-12 h-9 rounded bg-slate-100 border border-[#E2E8F0] text-[#64748B] flex items-center justify-center text-[9px] font-bold shrink-0">
+                                      NO IMG
+                                    </div>
+                                  )}
+                                  <div>
+                                    <div className="font-bold text-[#0B1F3A]">{t.name}</div>
+                                    <div className="text-[10px] text-[#64748B]">
+                                      {t.features?.length || 0} features · {t.benefits?.length || 0} benefits
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="p-3.5">
+                                <div className="font-semibold text-[#0B1F3A] truncate max-w-[160px]">
+                                  {parentEvt?.name || t.eventId}
+                                </div>
+                                <span className="text-[10px] text-[#64748B] uppercase font-mono">
+                                  {t.ticketType || 'Standard'}
+                                </span>
+                              </td>
+                              <td className="p-3.5">
+                                <span className="font-mono text-[10px] uppercase bg-[#123B67]/10 text-[#123B67] px-2 py-0.5 rounded font-bold">
+                                  {t.category}
+                                </span>
+                                <div className="text-[11px] text-[#64748B] mt-0.5">{t.section}</div>
+                              </td>
+                              <td className="p-3.5 font-medium text-[#111827]">{t.raceDay}</td>
+                              <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
+                                {formatPrice(t.price)}
+                                <span className="text-[10px] text-[#64748B] block font-normal">
+                                  {t.vatIncluded === false
+                                    ? `+ ${t.vatRate ?? 5}% VAT`
+                                    : `VAT Incl. (${t.vatRate ?? 5}%)`}
+                                </span>
+                              </td>
+                              <td className="p-3.5">
+                                <div className="font-mono font-bold text-[#111827]">
+                                  {t.availableQuantity} / {t.capacity}
+                                </div>
+                                <div className="w-24 h-1.5 bg-[#E2E8F0] rounded-full mt-1 overflow-hidden">
+                                  <div
+                                    className="h-full bg-[#15803D]"
+                                    style={{ width: `${Math.min(100, (t.availableQuantity / Math.max(1, t.capacity)) * 100)}%` }}
+                                  />
+                                </div>
+                              </td>
+                              <td className="p-3.5">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  t.status === 'available' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-amber-50 text-amber-700'
+                                }`}>
+                                  {t.status}
+                                </span>
+                              </td>
+                              <td className="p-3.5 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={() => setEditingTicket(t)}
+                                    title="Full Edit Ticket (All 3 Sections)"
+                                    className="px-2.5 py-1 bg-[#123B67] hover:bg-[#1D5288] text-white rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Edit2 className="w-3 h-3" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteTicket(t.id, t.name)}
+                                    title="Delete Ticket"
+                                    className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                /* Issued Passes Registry */
+                <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
+                        <th className="p-3.5">Ticket Reference</th>
+                        <th className="p-3.5">Attendee</th>
+                        <th className="p-3.5">Event & Category</th>
+                        <th className="p-3.5">Seat Allocation</th>
+                        <th className="p-3.5">Order Ref</th>
+                        <th className="p-3.5">Status</th>
+                        <th className="p-3.5 text-right">Pass Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          ) : (
-            /* Issued Passes Registry */
-            <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
-                    <th className="p-3.5">Ticket Reference</th>
-                    <th className="p-3.5">Attendee</th>
-                    <th className="p-3.5">Event & Grandstand</th>
-                    <th className="p-3.5">Seat Allocation</th>
-                    <th className="p-3.5">Order Ref</th>
-                    <th className="p-3.5">Status</th>
-                    <th className="p-3.5 text-right">Pass Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2E8F0]">
-                  {orders.flatMap((o) =>
-                    o.tickets.map((t) => (
-                      <tr key={t.id} className="hover:bg-[#F5F7FA]">
-                        <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
-                          {t.ticketNumber}
-                          {t.voidReason && (
-                            <div className="text-[10px] text-red-600 font-sans font-normal mt-0.5">
-                              {t.voidReason}
-                            </div>
-                          )}
-                        </td>
-                        <td className="p-3.5 font-semibold text-[#111827]">
-                          {t.attendeeName}
-                        </td>
-                        <td className="p-3.5">
-                          <div className="font-medium text-[#0B1F3A] truncate max-w-xs">{t.eventName}</div>
-                          <div className="text-[11px] text-[#64748B]">{t.category} · {t.raceDay}</div>
-                        </td>
-                        <td className="p-3.5 font-mono text-[11px] text-[#0B1F3A]">
-                          Row {t.row || 'GA'}, Seat {t.seat || 'Open'}
-                        </td>
-                        <td className="p-3.5 font-mono text-[#123B67] text-[11px]">
-                          {o.orderNumber}
-                        </td>
-                        <td className="p-3.5">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            t.status === 'issued'
-                              ? 'bg-[#15803D]/10 text-[#15803D]'
-                              : t.status === 'void'
-                              ? 'bg-red-50 text-red-600'
-                              : 'bg-amber-50 text-amber-700'
-                          }`}>
-                            {t.status || 'issued'}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => navigate(`/verify-ticket/${t.ticketNumber}`)}
-                              title="Verify authenticity publicly"
-                              className="px-2 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded text-[11px] font-semibold cursor-pointer"
-                            >
-                              Verify
-                            </button>
-                            <button
-                              onClick={() => navigate(`/tickets/print/${t.ticketNumber}`)}
-                              title="Print E-Ticket Voucher"
-                              className="px-2 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                            >
-                              <Printer className="w-3 h-3" />
-                              <span>Print</span>
-                            </button>
-                            {t.status === 'issued' && (
-                              <>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0]">
+                      {orders.flatMap((o) =>
+                        o.tickets.map((t) => (
+                          <tr key={t.id} className="hover:bg-[#F5F7FA]">
+                            <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
+                              {t.ticketNumber}
+                              {t.voidReason && (
+                                <div className="text-[10px] text-red-600 font-sans font-normal mt-0.5">
+                                  {t.voidReason}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3.5 font-semibold text-[#111827]">
+                              {t.attendeeName}
+                            </td>
+                            <td className="p-3.5">
+                              <div className="font-medium text-[#0B1F3A] truncate max-w-xs">{t.eventName}</div>
+                              <div className="text-[11px] text-[#64748B]">{t.category} · {t.raceDay}</div>
+                            </td>
+                            <td className="p-3.5 font-mono text-[11px] text-[#0B1F3A]">
+                              Row {t.row || 'GA'}, Seat {t.seat || 'Open'}
+                            </td>
+                            <td className="p-3.5 font-mono text-[#123B67] text-[11px]">
+                              {o.orderNumber}
+                            </td>
+                            <td className="p-3.5">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                t.status === 'issued'
+                                  ? 'bg-[#15803D]/10 text-[#15803D]'
+                                  : t.status === 'void'
+                                  ? 'bg-red-50 text-red-600'
+                                  : 'bg-amber-50 text-amber-700'
+                              }`}>
+                                {t.status || 'issued'}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
                                 <button
-                                  onClick={() => {
-                                    const reason = prompt(`Reason for voiding ticket ${t.ticketNumber}:`, 'Customer requested cancellation or refund');
-                                    if (reason) {
-                                      const res = voidTicket(t.ticketNumber, reason);
-                                      showToast(res.message);
-                                    }
-                                  }}
-                                  title="Void this ticket"
-                                  className="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded text-[11px] font-semibold cursor-pointer"
+                                  onClick={() => navigate(`/verify-ticket/${t.ticketNumber}`)}
+                                  title="Verify authenticity publicly"
+                                  className="px-2 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded text-[11px] font-semibold cursor-pointer"
                                 >
-                                  Void
+                                  Verify
                                 </button>
                                 <button
-                                  onClick={() => {
-                                    const newName = prompt(`Enter new attendee name for reissued pass (leave blank to keep "${t.attendeeName}"):`, t.attendeeName);
-                                    if (newName !== null) {
-                                      const res = reissueTicket(t.ticketNumber, newName || t.attendeeName);
-                                      showToast(res.message);
-                                    }
-                                  }}
-                                  title="Reissue under new unique token"
-                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-[#123B67] rounded text-[11px] font-semibold cursor-pointer"
+                                  onClick={() => navigate(`/tickets/print/${t.ticketNumber}`)}
+                                  title="Print E-Ticket Voucher"
+                                  className="px-2 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                                 >
-                                  Reissue
+                                  <Printer className="w-3 h-3" />
+                                  <span>Print</span>
                                 </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                                {t.status === 'issued' && (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        const reason = prompt(`Reason for voiding ticket ${t.ticketNumber}:`, 'Customer requested cancellation or refund');
+                                        if (reason) {
+                                          const res = voidTicket(t.ticketNumber, reason);
+                                          showToast(res.message);
+                                        }
+                                      }}
+                                      title="Void this ticket"
+                                      className="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      Void
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const newName = prompt(`Enter new attendee name for reissued pass (leave blank to keep "${t.attendeeName}"):`, t.attendeeName);
+                                        if (newName !== null) {
+                                          const res = reissueTicket(t.ticketNumber, newName || t.attendeeName);
+                                          showToast(res.message);
+                                        }
+                                      }}
+                                      title="Reissue under new unique token"
+                                      className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-[#123B67] rounded text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      Reissue
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
           {/* ==========================================
-              4. CATEGORIES & SECTORS
+              4. EVENT CATEGORIES & SESSION OPTIONS
              ========================================== */}
           {activeTab === 'categories' && (
             <div className="space-y-6 max-w-6xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
-                    Ticket Categories & Grandstand Sectors ({categories.length})
+                    Event & Ticket Categories ({categories.length})
                   </h2>
                   <p className="text-xs text-[#64748B] mt-1">
-                    Manage ticket categories and customize the Race Day Options available when adding or editing tickets.
+                    Manage multi-event categories (Formula 1, Concerts, Festivals, Sports, Entertainment, Conferences, Custom) and session/day options.
                   </p>
                 </div>
 
@@ -1588,25 +2156,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 </button>
               </div>
 
-              {/* Editable Race Day Options Manager on Category Creation Page */}
+              {/* Editable Session / Day Options Manager */}
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
                   <div>
                     <div className="flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-[#123B67]" />
                       <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase">
-                        Race Day Options Configuration ({raceDayOptions.length})
+                        Session & Pass Duration Options ({raceDayOptions.length})
                       </h3>
                     </div>
                     <p className="text-xs text-[#64748B] mt-0.5">
-                      Add, rename, or remove Race Day Options used in the Add Ticket and Edit Ticket dropdowns and assigned to categories.
+                      Add, rename, or remove pass duration options (e.g. Single-Day Pass, Weekend Pass, 3-Day Package, VIP Evening Session).
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
                       updateRaceDayOptions([...DEFAULT_RACE_DAY_OPTIONS]);
-                      showToast('Reset default Race Day Options.');
+                      showToast('Reset default Session/Day Options.');
                     }}
                     className="px-3 py-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded-lg text-[11px] font-semibold cursor-pointer self-start sm:self-auto"
                   >
@@ -1657,7 +2225,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           <span className="font-semibold text-[#0B1F3A]">{opt}</span>
                           <button
                             type="button"
-                            title="Edit Race Day Option"
+                            title="Edit Option"
                             onClick={() => {
                               setEditingGlobalRaceDayIdx(idx);
                               setEditingGlobalRaceDayValue(opt);
@@ -1668,7 +2236,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           </button>
                           <button
                             type="button"
-                            title="Delete Race Day Option"
+                            title="Delete Option"
                             onClick={() => handleRemoveGlobalRaceDayOption(opt)}
                             className="p-0.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
                           >
@@ -1683,7 +2251,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div className="flex flex-col sm:flex-row gap-2 pt-1">
                   <input
                     type="text"
-                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Weekend Pass, Sunday, Sprint Shootout...)"
+                    placeholder="Add new session or pass option (e.g. Single-Day Pass, Full Festival Pass, VIP Night, Matchday...)"
                     value={globalRaceDayInput}
                     onChange={(e) => setGlobalRaceDayInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1700,7 +2268,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     className="px-4 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Add Race Day Option</span>
+                    <span>Add Option</span>
                   </button>
                 </div>
               </div>
@@ -1724,16 +2292,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           </span>
                           <span className="text-xs text-[#64748B] font-mono">{count} ticket types</span>
                         </div>
-                        <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase mt-2">
-                          {cat.name}
-                        </h3>
+                        <div className="flex items-center justify-between mt-2">
+                          <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase">
+                            {cat.name}
+                          </h3>
+                          {cat.eventType && (
+                            <span className="px-2 py-0.5 bg-[#123B67]/10 text-[#123B67] rounded text-[10px] font-bold uppercase">
+                              {EVENT_TYPE_LABELS[cat.eventType] || cat.eventType}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[#64748B] mt-1.5 leading-relaxed">
                           {cat.description}
                         </p>
 
                         <div className="mt-3 pt-3 border-t border-[#F1F5F9]">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-1.5">
-                            Race Day Options ({catRaceDays.length})
+                            Allowed Session / Pass Options ({catRaceDays.length})
                           </div>
                           <div className="flex flex-wrap gap-1">
                             {catRaceDays.map((dayOpt) => (
@@ -1753,7 +2328,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           onClick={() => openEditCategoryModal(cat)}
                           className="px-3 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] rounded text-xs font-semibold cursor-pointer"
                         >
-                          Edit Category & Race Days
+                          Edit Category
                         </button>
                         <button
                           onClick={() => handleDeleteCategory(cat.id, cat.name)}
@@ -1765,6 +2340,396 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* ==========================================
+              5. TICKET PACKAGES (Configurable Tiers)
+             ========================================== */}
+          {activeTab === 'packages' && (
+            <div className="space-y-6 max-w-6xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
+                    Ticket Packages & Hospitality Tiers ({ticketPackages.length})
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-1">
+                    Create and customize reusable ticket packages (Standard, General Admission, Premium, VIP, Gold, Platinum, Hospitality, or custom tiers) with independent package images.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setPackageForm(createEmptyPackageForm(events[0]?.id || ''));
+                    setIsAddingPackage(true);
+                  }}
+                  className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Ticket Package</span>
+                </button>
+              </div>
+
+              {ticketPackages.length === 0 ? (
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
+                  <Package className="w-8 h-8 text-[#123B67] mx-auto mb-2 opacity-70" />
+                  <p className="font-bold text-sm text-[#0B1F3A]">No Ticket Packages Configured Yet</p>
+                  <p className="mt-1 max-w-md mx-auto">
+                    Create custom ticket packages (e.g. Paddock Club VIP, Front Row Soundcheck Package, Platinum Lounge) and assign them to events and tickets.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {ticketPackages.map((pkg) => {
+                    const assocEvent = events.find((e) => e.id === pkg.eventId);
+                    return (
+                      <div key={pkg.id} className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs flex flex-col justify-between">
+                        <div>
+                          {pkg.imageUrl ? (
+                            <div className="h-36 bg-[#0B1F3A] overflow-hidden relative">
+                              <img src={pkg.imageUrl} alt={pkg.name} className="w-full h-full object-cover" />
+                              <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 bg-[#0B1F3A]/90 text-white rounded text-[10px] font-bold uppercase">
+                                {pkg.tier}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="h-24 bg-gradient-to-r from-[#0B1F3A] to-[#123B67] p-4 flex items-end justify-between text-white">
+                              <span className="px-2 py-0.5 bg-white/15 rounded text-[10px] font-bold uppercase">
+                                {pkg.tier}
+                              </span>
+                              <span className="font-mono text-xs font-bold">{formatPrice(pkg.price)}</span>
+                            </div>
+                          )}
+                          <div className="p-4">
+                            <div className="flex items-center justify-between">
+                              <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase">{pkg.name}</h3>
+                              <span className="font-mono font-bold text-sm text-[#123B67]">{formatPrice(pkg.price)}</span>
+                            </div>
+                            {assocEvent && (
+                              <div className="text-[11px] text-[#64748B] mt-0.5">Event: {assocEvent.name}</div>
+                            )}
+                            <p className="text-xs text-[#64748B] mt-2 line-clamp-2">{pkg.description}</p>
+
+                            {pkg.features.length > 0 && (
+                              <div className="mt-3 pt-2 border-t border-[#F1F5F9]">
+                                <span className="text-[10px] font-bold uppercase text-[#64748B] block mb-1">
+                                  Features ({pkg.features.length})
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {pkg.features.slice(0, 4).map((f, i) => (
+                                    <span key={i} className="px-2 py-0.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[10px] text-[#0B1F3A]">
+                                      {f}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-3 bg-[#F5F7FA] border-t border-[#E2E8F0] flex items-center justify-between">
+                          <span className="text-[10px] font-mono text-[#64748B]">
+                            Stock: {pkg.availableQuantity} · Order #{pkg.displayOrder}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => setEditingPackage(pkg)}
+                              className="px-2.5 py-1 bg-white border border-[#E2E8F0] hover:bg-[#E2E8F0] text-[#123B67] rounded text-xs font-semibold cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDeletePackage(pkg.id, pkg.name)}
+                              className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded text-xs font-semibold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==========================================
+              6. HOMEPAGE HERO BANNERS (Separate from Events)
+             ========================================== */}
+          {activeTab === 'hero_banners' && (
+            <div className="space-y-6 max-w-6xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
+                    Homepage Hero Banners ({heroBanners.length})
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-1">
+                    Manage the Homepage Hero Carousel independently. Hero banner images are stored and displayed separately from event thumbnails, event banners, and ticket images.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setHeroBannerForm({
+                      ...createEmptyHeroBannerForm(),
+                      displayOrder: heroBanners.length + 1,
+                    });
+                    setIsAddingHeroBanner(true);
+                  }}
+                  className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Hero Banner</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {heroBanners
+                  .slice()
+                  .sort((a, b) => a.displayOrder - b.displayOrder)
+                  .map((banner) => {
+                    const linkedEvent = events.find((e) => e.id === banner.associatedEventId);
+                    return (
+                      <div key={banner.id} className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs flex flex-col justify-between">
+                        <div>
+                          <div className="h-44 bg-[#0B1F3A] relative overflow-hidden">
+                            {banner.desktopImage ? (
+                              <img
+                                src={banner.desktopImage}
+                                alt={banner.title}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-white/60 text-xs">
+                                No Desktop Image
+                              </div>
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-4 flex flex-col justify-end text-white">
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="px-2 py-0.5 bg-[#E10600] text-white rounded text-[10px] font-bold uppercase">
+                                  Slide #{banner.displayOrder}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  banner.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'
+                                }`}>
+                                  {banner.enabled ? 'Enabled' : 'Disabled'}
+                                </span>
+                              </div>
+                              <h3 className="font-sports font-black text-lg uppercase leading-tight">{banner.title}</h3>
+                              <p className="text-xs text-white/80 line-clamp-1">{banner.subtitle}</p>
+                            </div>
+                          </div>
+
+                          <div className="p-4 space-y-2 text-xs">
+                            {banner.promotionalText && (
+                              <div className="text-[11px] font-semibold text-[#123B67]">
+                                Promo Badge: {banner.promotionalText}
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] text-[#64748B]">
+                              <span>CTA: <strong className="text-[#0B1F3A]">{banner.ctaLabel}</strong> → <code className="font-mono">{banner.ctaDestination}</code></span>
+                              <span>{banner.mobileImage ? 'Desktop + Mobile Img' : 'Desktop Img Only'}</span>
+                            </div>
+                            {linkedEvent && (
+                              <div className="text-[11px] text-[#64748B]">
+                                Associated Event: <strong className="text-[#0B1F3A]">{linkedEvent.name}</strong>
+                              </div>
+                            )}
+                            {(banner.startDate || banner.endDate) && (
+                              <div className="text-[10px] font-mono text-[#64748B]">
+                                Schedule: {banner.startDate || 'Immediate'} → {banner.endDate || 'Ongoing'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-3 bg-[#F5F7FA] border-t border-[#E2E8F0] flex items-center justify-between">
+                          <button
+                            onClick={() => {
+                              toggleHeroBannerEnabled(banner.id);
+                              showToast(`Hero banner "${banner.title}" ${banner.enabled ? 'disabled' : 'enabled'}.`);
+                            }}
+                            className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                              banner.enabled
+                                ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {banner.enabled ? 'Disable Slide' : 'Enable Slide'}
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => setEditingHeroBanner(banner)}
+                              className="px-3 py-1 bg-white border border-[#E2E8F0] hover:bg-[#E2E8F0] text-[#123B67] rounded text-xs font-semibold cursor-pointer"
+                            >
+                              Edit Banner
+                            </button>
+                            <button
+                              onClick={() => handleDeleteHeroBanner(banner.id, banner.title)}
+                              className="px-3 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded text-xs font-semibold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          {/* ==========================================
+              7. MEDIA MANAGEMENT (Independent Asset Registry)
+             ========================================== */}
+          {activeTab === 'media' && (
+            <div className="space-y-6 max-w-6xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
+                    Independent Media Management
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-1">
+                    Strict separation between Homepage Hero Banners, Event Media (Thumbnail, Listing, Detail Banner, Gallery), Ticket Media (Cover, Package, Gallery), and Ticket Packages.
+                  </p>
+                </div>
+
+                <label className="px-4 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs self-start">
+                  {uploadingField === 'direct_media_upload' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                  <span>{uploadingField === 'direct_media_upload' ? 'Uploading...' : 'Upload New Media Asset'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    className="hidden"
+                    disabled={uploadingField !== null}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      void handleCloudinaryUpload(file, 'mastrotickets/events', 'direct_media_upload', (url) => {
+                        refreshMediaGallery();
+                        navigator.clipboard?.writeText(url).catch(() => {});
+                        showToast(`Uploaded: ${url} (copied to clipboard)`);
+                      });
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* Media Separation Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                  <div className="text-xs font-bold text-[#0B1F3A] uppercase">1. Homepage Hero Banners</div>
+                  <div className="text-2xl font-black text-[#123B67] font-mono mt-1">{heroBanners.length} slides</div>
+                  <p className="text-[11px] text-[#64748B] mt-1">Desktop (1920×820px) & Mobile (1080×1350px) images isolated from event cards.</p>
+                </div>
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                  <div className="text-xs font-bold text-[#0B1F3A] uppercase">2. Event Media Slots</div>
+                  <div className="text-2xl font-black text-[#123B67] font-mono mt-1">{events.length} events</div>
+                  <p className="text-[11px] text-[#64748B] mt-1">Independent Thumbnail, Listing Card, Detail Banner, Venue Map & Gallery per event.</p>
+                </div>
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
+                  <div className="text-xs font-bold text-[#0B1F3A] uppercase">3. Ticket & Package Media</div>
+                  <div className="text-2xl font-black text-[#123B67] font-mono mt-1">{tickets.filter((t) => t.coverImage || t.imageUrl).length} ticket visuals</div>
+                  <p className="text-[11px] text-[#64748B] mt-1">Tickets never inherit the event banner image. Each ticket manages its own Cover & Package visual.</p>
+                </div>
+              </div>
+
+              {/* Uploaded Server Media Files */}
+              {localMediaFiles.length > 0 && (
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs">
+                  <h3 className="font-sports font-bold text-base text-[#0B1F3A] uppercase mb-3">
+                    Uploaded Media Library ({localMediaFiles.length})
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                    {localMediaFiles.map((file) => (
+                      <div key={file.url} className="border border-[#E2E8F0] rounded-lg overflow-hidden bg-[#F5F7FA] flex flex-col justify-between">
+                        <img src={file.url} alt={file.name} className="w-full h-24 object-cover" />
+                        <div className="p-2">
+                          <div className="text-[10px] font-mono truncate text-[#0B1F3A]" title={file.name}>{file.name}</div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(file.url);
+                              showToast('Image URL copied to clipboard.');
+                            }}
+                            className="mt-1 w-full py-1 bg-white border border-[#CBD5E1] hover:bg-[#123B67] hover:text-white rounded text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            Copy URL
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==========================================
+              8. CUSTOMERS DIRECTORY
+             ========================================== */}
+          {activeTab === 'customers' && (
+            <div className="space-y-6 max-w-6xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
+                    Customers Directory ({customerRecords.length})
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-1">
+                    Verified ticket buyers, contact details, total spend, and issued pass counts.
+                  </p>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search customer name, email, country..."
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    className="pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none w-64"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
+                      <th className="p-3.5">Customer Name</th>
+                      <th className="p-3.5">Email & Phone</th>
+                      <th className="p-3.5">Country</th>
+                      <th className="p-3.5">Orders</th>
+                      <th className="p-3.5">Tickets</th>
+                      <th className="p-3.5">Total Spend</th>
+                      <th className="p-3.5 text-right">Last Purchase</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {customerRecords.map((c) => (
+                      <tr key={c.email} className="hover:bg-[#F5F7FA]">
+                        <td className="p-3.5 font-bold text-[#0B1F3A]">{c.name}</td>
+                        <td className="p-3.5">
+                          <div className="font-mono text-[#123B67]">{c.email}</div>
+                          <div className="text-[10px] text-[#64748B]">{c.phone}</div>
+                        </td>
+                        <td className="p-3.5 text-[#111827]">{c.country}</td>
+                        <td className="p-3.5 font-mono font-bold">{c.ordersCount}</td>
+                        <td className="p-3.5 font-mono">{c.ticketsCount}</td>
+                        <td className="p-3.5 font-mono font-bold text-[#15803D]">{formatPrice(c.totalSpent)}</td>
+                        <td className="p-3.5 text-right text-[#64748B] font-mono text-[11px]">
+                          {new Date(c.lastOrderAt).toLocaleDateString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
@@ -2402,255 +3367,670 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
          ==================================================== */}
       {isAddingEvent && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-4xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
-              <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Add New Event
-              </h3>
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  Create Dynamic Event
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Configure basic info, event schedule, venue location, and independent media assets
+                </p>
+              </div>
               <button onClick={() => setIsAddingEvent(false)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateEvent} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Event Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Formula 1 Etihad Airways Abu Dhabi Grand Prix 2026"
-                    value={eventForm.name}
-                    onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
+            <form onSubmit={handleCreateEvent} className="space-y-5">
+              {/* SECTION 1: BASIC INFORMATION */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  1. Basic Event Information
                 </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Venue / Circuit Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Yas Marina Circuit"
-                    value={eventForm.circuit}
-                    onChange={(e) => setEventForm({ ...eventForm, circuit: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Location / City</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Yas Island, Abu Dhabi"
-                    value={eventForm.location}
-                    onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Country</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="United Arab Emirates"
-                    value={eventForm.country}
-                    onChange={(e) => setEventForm({ ...eventForm, country: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Flag Emoji</label>
-                  <input
-                    type="text"
-                    value={eventForm.flag}
-                    onChange={(e) => setEventForm({ ...eventForm, flag: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Dates String</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Dec 04 - Dec 06, 2026"
-                    value={eventForm.dates}
-                    onChange={(e) => setEventForm({ ...eventForm, dates: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Calendar Round #</label>
-                  <input
-                    type="number"
-                    required
-                    value={eventForm.round}
-                    onChange={(e) => setEventForm({ ...eventForm, round: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Starting Price ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={eventForm.startingPrice}
-                    onChange={(e) => setEventForm({ ...eventForm, startingPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">
-                  Event Banner Image (Cloudinary){' '}
-                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                    (Recommended: 1920 × 800 px · 16:9 Widescreen for Hero & Header)
-                  </span>
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'add_event_banner' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'add_event_banner' ? 'Uploading...' : 'Upload to Cloudinary'}</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Event Name *</label>
                     <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_banner', (url) => {
-                          setEventForm((prev) => ({ ...prev, banner: url }));
-                        });
-                        e.target.value = '';
-                      }}
+                      type="text"
+                      required
+                      placeholder="Enter event title"
+                      value={eventForm.name}
+                      onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                     />
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="https://res.cloudinary.com/..."
-                    value={eventForm.banner}
-                    onChange={(e) => setEventForm({ ...eventForm, banner: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                {uploadError && (
-                  <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>
-                )}
-                {eventForm.banner && !eventForm.banner.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={eventForm.banner}
-                      alt="Banner preview"
-                      className="w-20 h-12 object-cover rounded border border-[#E2E8F0]"
-                    />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
-                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
-                        <span>Banner Preview</span>
-                      </div>
-                      <div className="truncate max-w-sm">{eventForm.banner}</div>
-                    </div>
                   </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">
-                  Venue / Circuit Map Image (Optional · Cloudinary){' '}
-                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                    (Recommended: 1200 × 800 px · Clear layout vector/image)
-                  </span>
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'add_event_venue_map' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'add_event_venue_map' ? 'Uploading...' : 'Upload Venue / Circuit Map'}</span>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Slug (URL)</label>
                     <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_venue_map', (url) => {
-                          setEventForm((prev) => ({ ...prev, circuitMapSvg: url }));
-                        });
-                        e.target.value = '';
-                      }}
+                      type="text"
+                      placeholder="auto-generated-from-name"
+                      value={eventForm.slug}
+                      onChange={(e) => setEventForm({ ...eventForm, slug: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono"
                     />
-                  </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Category Type *</label>
+                    <select
+                      value={eventForm.eventType}
+                      onChange={(e) => {
+                        const nextType = e.target.value as EventTypeKind;
+                        setEventForm({
+                          ...eventForm,
+                          eventType: nextType,
+                          categoryName: EVENT_TYPE_LABELS[nextType] || 'Custom Event',
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((typeKey) => (
+                        <option key={typeKey} value={typeKey}>
+                          {EVENT_TYPE_LABELS[typeKey]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Category Display Label</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Formula 1 & Motorsports, Live Concert"
+                      value={eventForm.categoryName}
+                      onChange={(e) => setEventForm({ ...eventForm, categoryName: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Organizer / Promoter</label>
+                    <input
+                      type="text"
+                      placeholder="Official Promoter / Organizer"
+                      value={eventForm.organizer}
+                      onChange={(e) => setEventForm({ ...eventForm, organizer: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Event Subtitle / Official Tagline</label>
+                    <input
+                      type="text"
+                      placeholder="Official subtitle or tour name"
+                      value={eventForm.subtitle}
+                      onChange={(e) => setEventForm({ ...eventForm, subtitle: e.target.value, officialTitle: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Starting Price ($)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={eventForm.startingPrice}
+                      onChange={(e) => setEventForm({ ...eventForm, startingPrice: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Status</label>
+                    <select
+                      value={eventForm.status}
+                      onChange={(e) => setEventForm({ ...eventForm, status: e.target.value as any })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="published">Published (Live)</option>
+                      <option value="draft">Draft (Hidden)</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Short Summary Description (For Cards & Previews)</label>
                   <input
                     type="text"
-                    placeholder="https://res.cloudinary.com/... (Venue or Circuit Map URL)"
-                    value={eventForm.circuitMapSvg || ''}
-                    onChange={(e) => setEventForm({ ...eventForm, circuitMapSvg: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                    placeholder="Concise 1-2 sentence summary for event cards"
+                    value={eventForm.shortDescription}
+                    onChange={(e) => setEventForm({ ...eventForm, shortDescription: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   />
-                  {eventForm.circuitMapSvg && (
+                </div>
+
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Full Event Description</label>
+                  <textarea
+                    rows={3}
+                    placeholder="Detailed event overview, highlights, and attendance information..."
+                    value={eventForm.description}
+                    onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="evt-featured"
+                      checked={eventForm.featured}
+                      onChange={(e) => setEventForm({ ...eventForm, featured: e.target.checked })}
+                      className="rounded text-[#123B67] accent-[#123B67]"
+                    />
+                    <label htmlFor="evt-featured" className="text-[#0B1F3A] font-bold cursor-pointer">
+                      Mark as Featured Event on Homepage
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[#64748B] font-bold">Display Order:</label>
+                    <input
+                      type="number"
+                      value={eventForm.displayOrder}
+                      onChange={(e) => setEventForm({ ...eventForm, displayOrder: Number(e.target.value) })}
+                      className="w-20 px-2.5 py-1 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: SCHEDULE & SESSIONS */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  2. Event Schedule & Sessions
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Display Date Label *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Oct 18 - Oct 20, 2026"
+                      value={eventForm.dates}
+                      onChange={(e) => setEventForm({ ...eventForm, dates: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      value={eventForm.startDate}
+                      onChange={(e) => setEventForm({ ...eventForm, startDate: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">End Date</label>
+                    <input
+                      type="date"
+                      value={eventForm.endDate}
+                      onChange={(e) => setEventForm({ ...eventForm, endDate: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Start Time</label>
+                    <input
+                      type="time"
+                      value={eventForm.startTime}
+                      onChange={(e) => setEventForm({ ...eventForm, startTime: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">End Time</label>
+                    <input
+                      type="time"
+                      value={eventForm.endTime}
+                      onChange={(e) => setEventForm({ ...eventForm, endTime: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Time Zone</label>
+                    <input
+                      type="text"
+                      placeholder="UTC, GST (UTC+4), EST, CET..."
+                      value={eventForm.timezone}
+                      onChange={(e) => setEventForm({ ...eventForm, timezone: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Custom Multi-Day / Session Schedule Entries */}
+                <div className="pt-2">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-bold text-[#0B1F3A] text-xs">
+                      Multi-Day / Session Schedule ({eventForm.schedule.length} Days)
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setEventForm({ ...eventForm, circuitMapSvg: '' })}
-                      className="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg font-bold text-xs cursor-pointer shrink-0"
-                      title="Remove Venue Map"
+                      onClick={() =>
+                        setEventForm({
+                          ...eventForm,
+                          schedule: [
+                            ...eventForm.schedule,
+                            {
+                              day: `Day ${eventForm.schedule.length + 1}`,
+                              date: eventForm.startDate || 'TBA',
+                              sessions: [{ name: 'Main Session / Gates Open', time: '18:00', type: 'race' }],
+                            },
+                          ],
+                        })
+                      }
+                      className="px-2.5 py-1 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                     >
-                      Clear
+                      <Plus className="w-3 h-3" />
+                      <span>Add Schedule Day</span>
                     </button>
-                  )}
-                </div>
-                {eventForm.circuitMapSvg && !eventForm.circuitMapSvg.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={eventForm.circuitMapSvg}
-                      alt="Venue / Circuit Map preview"
-                      className="w-20 h-14 object-contain bg-white rounded border border-[#E2E8F0] p-1"
-                    />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
-                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
-                        <span>Venue / Circuit Map Preview</span>
+                  </div>
+                  {eventForm.schedule.map((dayItem, dIdx) => (
+                    <div key={dIdx} className="p-3 bg-white border border-[#E2E8F0] rounded-lg mb-2 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Day Label (e.g. Day 1 / Friday)"
+                          value={dayItem.day}
+                          onChange={(e) => {
+                            const next = [...eventForm.schedule];
+                            next[dIdx] = { ...next[dIdx], day: e.target.value };
+                            setEventForm({ ...eventForm, schedule: next });
+                          }}
+                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Date (e.g. Oct 18)"
+                          value={dayItem.date}
+                          onChange={(e) => {
+                            const next = [...eventForm.schedule];
+                            next[dIdx] = { ...next[dIdx], date: e.target.value };
+                            setEventForm({ ...eventForm, schedule: next });
+                          }}
+                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...eventForm.schedule];
+                            next[dIdx] = {
+                              ...next[dIdx],
+                              sessions: [...next[dIdx].sessions, { name: '', time: '', type: 'race' }],
+                            };
+                            setEventForm({ ...eventForm, schedule: next });
+                          }}
+                          className="px-2 py-1 bg-blue-50 text-[#123B67] rounded font-bold text-[10px] cursor-pointer"
+                        >
+                          + Session
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEventForm({
+                              ...eventForm,
+                              schedule: eventForm.schedule.filter((_, i) => i !== dIdx),
+                            })
+                          }
+                          className="ml-auto text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <div className="truncate max-w-sm">{eventForm.circuitMapSvg}</div>
+                      <div className="space-y-1.5 pl-2 border-l-2 border-[#E2E8F0]">
+                        {dayItem.sessions.map((sess, sIdx) => (
+                          <div key={sIdx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Session / Performance Name"
+                              value={sess.name}
+                              onChange={(e) => {
+                                const next = [...eventForm.schedule];
+                                const nextSessions = [...next[dIdx].sessions];
+                                nextSessions[sIdx] = { ...nextSessions[sIdx], name: e.target.value };
+                                next[dIdx] = { ...next[dIdx], sessions: nextSessions };
+                                setEventForm({ ...eventForm, schedule: next });
+                              }}
+                              className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Time (e.g. 19:30 - 22:00)"
+                              value={sess.time}
+                              onChange={(e) => {
+                                const next = [...eventForm.schedule];
+                                const nextSessions = [...next[dIdx].sessions];
+                                nextSessions[sIdx] = { ...nextSessions[sIdx], time: e.target.value };
+                                next[dIdx] = { ...next[dIdx], sessions: nextSessions };
+                                setEventForm({ ...eventForm, schedule: next });
+                              }}
+                              className="w-36 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...eventForm.schedule];
+                                next[dIdx] = {
+                                  ...next[dIdx],
+                                  sessions: next[dIdx].sessions.filter((_, i) => i !== sIdx),
+                                };
+                                setEventForm({ ...eventForm, schedule: next });
+                              }}
+                              className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* SECTION 3: LOCATION & VENUE */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  3. Venue & Location Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Venue / Arena / Circuit *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Venue Name"
+                      value={eventForm.venueName || eventForm.circuit}
+                      onChange={(e) =>
+                        setEventForm({ ...eventForm, venueName: e.target.value, circuit: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">City *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="City"
+                      value={eventForm.city || eventForm.location}
+                      onChange={(e) =>
+                        setEventForm({ ...eventForm, city: e.target.value, location: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Country *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Country"
+                      value={eventForm.country}
+                      onChange={(e) => setEventForm({ ...eventForm, country: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Icon / Flag Emoji</label>
+                    <input
+                      type="text"
+                      placeholder="🌍"
+                      value={eventForm.flag}
+                      onChange={(e) => setEventForm({ ...eventForm, flag: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Full Street Address</label>
+                    <input
+                      type="text"
+                      placeholder="Full venue street address"
+                      value={eventForm.fullAddress}
+                      onChange={(e) => setEventForm({ ...eventForm, fullAddress: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Google Maps URL</label>
+                    <input
+                      type="text"
+                      placeholder="https://maps.google.com/..."
+                      value={eventForm.googleMapsUrl}
+                      onChange={(e) => setEventForm({ ...eventForm, googleMapsUrl: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 4: INDEPENDENT MEDIA MANAGEMENT */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-4">
+                <div>
+                  <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider">
+                    4. Independent Event Media Management
+                  </div>
+                  <p className="text-[11px] text-[#64748B]">
+                    Each image slot is stored independently. Do not reuse the homepage hero banner here.
+                  </p>
+                </div>
+
+                {/* 4A: Event Detail / Banner Image */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">
+                    Event Detail Page Banner Image (1920 × 820 px · 16:9 Widescreen)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'add_event_banner' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>{uploadingField === 'add_event_banner' ? 'Uploading...' : 'Upload Detail Banner'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_banner', (url) => {
+                            setEventForm((prev) => ({ ...prev, detailBannerImage: url, banner: url }));
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://res.cloudinary.com/... (Event Detail Banner URL)"
+                      value={eventForm.detailBannerImage || eventForm.banner}
+                      onChange={(e) => setEventForm({ ...eventForm, detailBannerImage: e.target.value, banner: e.target.value })}
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* 4B: Event Thumbnail Image & Listing Image */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Event Thumbnail Image (800 × 600 px · 4:3 Card)
+                    </label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'add_event_thumb' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_thumb', (url) => {
+                              setEventForm((prev) => ({ ...prev, thumbnailImage: url }));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Thumbnail URL"
+                        value={eventForm.thumbnailImage}
+                        onChange={(e) => setEventForm({ ...eventForm, thumbnailImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
                     </div>
                   </div>
-                )}
-              </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Description</label>
-                <textarea
-                  rows={3}
-                  value={eventForm.description}
-                  onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Event Listing Card Image (800 × 500 px · 16:10)
+                    </label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'add_event_listing' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_listing', (url) => {
+                              setEventForm((prev) => ({ ...prev, listingImage: url }));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Listing Image URL"
+                        value={eventForm.listingImage}
+                        onChange={(e) => setEventForm({ ...eventForm, listingImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="evt-featured"
-                  checked={eventForm.featured}
-                  onChange={(e) => setEventForm({ ...eventForm, featured: e.target.checked })}
-                  className="rounded text-[#123B67] accent-[#123B67]"
-                />
-                <label htmlFor="evt-featured" className="text-[#0B1F3A] font-bold cursor-pointer">
-                  Feature on Homepage and Top Banners
-                </label>
+                {/* 4C: Venue / Seating Map Image */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">
+                    Venue / Seating Layout Map Image (Optional · 1200 × 800 px)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'add_event_venue_map' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>Upload Venue Map</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_venue_map', (url) => {
+                            setEventForm((prev) => ({ ...prev, circuitMapSvg: url }));
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://res.cloudinary.com/... (Venue or Seating Map URL)"
+                      value={eventForm.circuitMapSvg || ''}
+                      onChange={(e) => setEventForm({ ...eventForm, circuitMapSvg: e.target.value })}
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* 4D: Optional Event Gallery Images */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">
+                    Event Gallery Images ({(eventForm.galleryImages || []).length})
+                  </label>
+                  <div className="flex gap-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'add_event_gallery' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>Upload Gallery Photo</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'add_event_gallery', (url) => {
+                            setEventForm((prev) => ({
+                              ...prev,
+                              galleryImages: [...(prev.galleryImages || []), url],
+                            }));
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Or paste image URL and click Add"
+                      value={newEventGalleryUrl}
+                      onChange={(e) => setNewEventGalleryUrl(e.target.value)}
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newEventGalleryUrl.trim()) return;
+                        setEventForm({
+                          ...eventForm,
+                          galleryImages: [...(eventForm.galleryImages || []), newEventGalleryUrl.trim()],
+                        });
+                        setNewEventGalleryUrl('');
+                      }}
+                      className="px-3 py-2 bg-[#123B67] text-white rounded-lg font-bold text-xs cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                  {(eventForm.galleryImages || []).length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {(eventForm.galleryImages || []).map((imgUrl, idx) => (
+                        <div key={idx} className="relative group w-20 h-14 rounded-lg overflow-hidden border border-[#E2E8F0]">
+                          <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEventForm({
+                                ...eventForm,
+                                galleryImages: (eventForm.galleryImages || []).filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-0.5 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {uploadError && <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>}
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -2665,7 +4045,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   type="submit"
                   className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs"
                 >
-                  Save New Event
+                  Create Event
                 </button>
               </div>
             </form>
@@ -2678,230 +4058,651 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
          ==================================================== */}
       {editingEvent && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-4xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
-              <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Edit Event: {editingEvent.name}
-              </h3>
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  Edit Event: {editingEvent.name}
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Update event details, schedule, venue location, and independent media assets
+                </p>
+              </div>
               <button onClick={() => setEditingEvent(null)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEvent} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Event Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingEvent.name}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
+            <form onSubmit={handleSaveEvent} className="space-y-5">
+              {/* SECTION 1: BASIC INFO */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  1. Basic Event Information
                 </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Venue / Circuit Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingEvent.circuit}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, circuit: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Dates String</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingEvent.dates}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, dates: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Starting Price ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={editingEvent.startingPrice}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, startingPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Status</label>
-                  <select
-                    value={editingEvent.status}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, status: e.target.value as any })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    <option value="published">Published</option>
-                    <option value="draft">Draft</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">
-                  Event Banner Image (Cloudinary){' '}
-                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                    (Recommended: 1920 × 800 px · 16:9 Widescreen)
-                  </span>
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'edit_event_banner' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'edit_event_banner' ? 'Uploading...' : 'Upload to Cloudinary'}</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Event Name *</label>
                     <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_banner', (url) => {
-                          setEditingEvent((prev) => {
-                            if (!prev) return prev;
-                            const updated = { ...prev, banner: url };
-                            updateEvent(updated);
-                            return updated;
-                          });
-                        });
-                        e.target.value = '';
-                      }}
+                      type="text"
+                      required
+                      value={editingEvent.name}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                     />
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="https://res.cloudinary.com/..."
-                    value={editingEvent.banner}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, banner: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                {uploadError && (
-                  <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>
-                )}
-                {editingEvent.banner && !editingEvent.banner.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={editingEvent.banner}
-                      alt="Banner preview"
-                      className="w-20 h-12 object-cover rounded border border-[#E2E8F0]"
-                    />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
-                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
-                        <span>Banner Preview</span>
-                      </div>
-                      <div className="truncate max-w-sm">{editingEvent.banner}</div>
-                    </div>
                   </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">
-                  Venue / Circuit Map Image (Optional · Cloudinary){' '}
-                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                    (Recommended: 1200 × 800 px · Clear layout)
-                  </span>
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'edit_event_venue_map' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'edit_event_venue_map' ? 'Uploading...' : 'Upload Venue / Circuit Map'}</span>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Slug</label>
                     <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_venue_map', (url) => {
-                          setEditingEvent((prev) => {
-                            if (!prev) return prev;
-                            const updated = { ...prev, circuitMapSvg: url };
-                            updateEvent(updated);
-                            return updated;
-                          });
-                        });
-                        e.target.value = '';
-                      }}
+                      type="text"
+                      value={editingEvent.slug}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, slug: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono"
                     />
-                  </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Category Type</label>
+                    <select
+                      value={editingEvent.eventType || 'motorsport'}
+                      onChange={(e) => {
+                        const nextType = e.target.value as EventTypeKind;
+                        setEditingEvent({
+                          ...editingEvent,
+                          eventType: nextType,
+                          categoryName: EVENT_TYPE_LABELS[nextType] || editingEvent.categoryName,
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((typeKey) => (
+                        <option key={typeKey} value={typeKey}>
+                          {EVENT_TYPE_LABELS[typeKey]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Category Display Label</label>
+                    <input
+                      type="text"
+                      value={editingEvent.categoryName || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, categoryName: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Event Organizer</label>
+                    <input
+                      type="text"
+                      value={editingEvent.organizer || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, organizer: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Event Subtitle</label>
+                    <input
+                      type="text"
+                      value={editingEvent.subtitle || editingEvent.officialTitle || ''}
+                      onChange={(e) =>
+                        setEditingEvent({
+                          ...editingEvent,
+                          subtitle: e.target.value,
+                          officialTitle: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Starting Price ($)</label>
+                    <input
+                      type="number"
+                      required
+                      value={editingEvent.startingPrice}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, startingPrice: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                    <select
+                      value={editingEvent.status}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, status: e.target.value as any })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="published">Published</option>
+                      <option value="draft">Draft</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Short Summary Description</label>
                   <input
                     type="text"
-                    placeholder="https://res.cloudinary.com/... (Venue or Circuit Map URL)"
-                    value={editingEvent.circuitMapSvg || ''}
-                    onChange={(e) => setEditingEvent({ ...editingEvent, circuitMapSvg: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                    value={editingEvent.shortDescription || ''}
+                    onChange={(e) => setEditingEvent({ ...editingEvent, shortDescription: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   />
-                  {editingEvent.circuitMapSvg && (
+                </div>
+
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Full Description</label>
+                  <textarea
+                    rows={3}
+                    value={editingEvent.description}
+                    onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="edit-evt-featured"
+                      checked={editingEvent.featured}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, featured: e.target.checked })}
+                      className="rounded text-[#123B67] accent-[#123B67]"
+                    />
+                    <label htmlFor="edit-evt-featured" className="text-[#0B1F3A] font-bold cursor-pointer">
+                      Mark as Featured Event on Homepage
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[#64748B] font-bold">Display Order:</label>
+                    <input
+                      type="number"
+                      value={editingEvent.displayOrder ?? 1}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, displayOrder: Number(e.target.value) })}
+                      className="w-20 px-2.5 py-1 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: SCHEDULE */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  2. Event Schedule & Sessions
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Dates Display Label *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEvent.dates}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, dates: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      value={editingEvent.startDate || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, startDate: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">End Date</label>
+                    <input
+                      type="date"
+                      value={editingEvent.endDate || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, endDate: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Start Time</label>
+                    <input
+                      type="time"
+                      value={editingEvent.startTime || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, startTime: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">End Time</label>
+                    <input
+                      type="time"
+                      value={editingEvent.endTime || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, endTime: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Time Zone</label>
+                    <input
+                      type="text"
+                      value={editingEvent.timezone || 'UTC'}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, timezone: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Multi-Day Schedule Editor */}
+                <div className="pt-2">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-bold text-[#0B1F3A] text-xs">
+                      Multi-Day / Session Schedule ({(editingEvent.schedule || []).length} Days)
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setEditingEvent({ ...editingEvent, circuitMapSvg: '' })}
-                      className="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg font-bold text-xs cursor-pointer shrink-0"
-                      title="Remove Venue Map"
+                      onClick={() =>
+                        setEditingEvent({
+                          ...editingEvent,
+                          schedule: [
+                            ...(editingEvent.schedule || []),
+                            {
+                              day: `Day ${(editingEvent.schedule || []).length + 1}`,
+                              date: editingEvent.startDate || 'TBA',
+                              sessions: [{ name: 'Main Session', time: '18:00', type: 'race' }],
+                            },
+                          ],
+                        })
+                      }
+                      className="px-2.5 py-1 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                     >
-                      Clear
+                      <Plus className="w-3 h-3" />
+                      <span>Add Schedule Day</span>
                     </button>
-                  )}
-                </div>
-                {editingEvent.circuitMapSvg && !editingEvent.circuitMapSvg.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={editingEvent.circuitMapSvg}
-                      alt="Venue / Circuit Map preview"
-                      className="w-20 h-14 object-contain bg-white rounded border border-[#E2E8F0] p-1"
-                    />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
-                        <ImageIcon className="w-3 h-3 text-[#123B67]" />
-                        <span>Venue / Circuit Map Preview</span>
+                  </div>
+                  {(editingEvent.schedule || []).map((dayItem, dIdx) => (
+                    <div key={dIdx} className="p-3 bg-white border border-[#E2E8F0] rounded-lg mb-2 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={dayItem.day}
+                          onChange={(e) => {
+                            const next = [...(editingEvent.schedule || [])];
+                            next[dIdx] = { ...next[dIdx], day: e.target.value };
+                            setEditingEvent({ ...editingEvent, schedule: next });
+                          }}
+                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          value={dayItem.date}
+                          onChange={(e) => {
+                            const next = [...(editingEvent.schedule || [])];
+                            next[dIdx] = { ...next[dIdx], date: e.target.value };
+                            setEditingEvent({ ...editingEvent, schedule: next });
+                          }}
+                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...(editingEvent.schedule || [])];
+                            next[dIdx] = {
+                              ...next[dIdx],
+                              sessions: [...next[dIdx].sessions, { name: '', time: '', type: 'race' }],
+                            };
+                            setEditingEvent({ ...editingEvent, schedule: next });
+                          }}
+                          className="px-2 py-1 bg-blue-50 text-[#123B67] rounded font-bold text-[10px] cursor-pointer"
+                        >
+                          + Session
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingEvent({
+                              ...editingEvent,
+                              schedule: (editingEvent.schedule || []).filter((_, i) => i !== dIdx),
+                            })
+                          }
+                          className="ml-auto text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <div className="truncate max-w-sm">{editingEvent.circuitMapSvg}</div>
+                      <div className="space-y-1.5 pl-2 border-l-2 border-[#E2E8F0]">
+                        {dayItem.sessions.map((sess, sIdx) => (
+                          <div key={sIdx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={sess.name}
+                              onChange={(e) => {
+                                const next = [...(editingEvent.schedule || [])];
+                                const nextSessions = [...next[dIdx].sessions];
+                                nextSessions[sIdx] = { ...nextSessions[sIdx], name: e.target.value };
+                                next[dIdx] = { ...next[dIdx], sessions: nextSessions };
+                                setEditingEvent({ ...editingEvent, schedule: next });
+                              }}
+                              className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={sess.time}
+                              onChange={(e) => {
+                                const next = [...(editingEvent.schedule || [])];
+                                const nextSessions = [...next[dIdx].sessions];
+                                nextSessions[sIdx] = { ...nextSessions[sIdx], time: e.target.value };
+                                next[dIdx] = { ...next[dIdx], sessions: nextSessions };
+                                setEditingEvent({ ...editingEvent, schedule: next });
+                              }}
+                              className="w-36 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...(editingEvent.schedule || [])];
+                                next[dIdx] = {
+                                  ...next[dIdx],
+                                  sessions: next[dIdx].sessions.filter((_, i) => i !== sIdx),
+                                };
+                                setEditingEvent({ ...editingEvent, schedule: next });
+                              }}
+                              className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* SECTION 3: LOCATION */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  3. Venue & Location Details
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Venue Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEvent.venueName || editingEvent.circuit}
+                      onChange={(e) =>
+                        setEditingEvent({ ...editingEvent, venueName: e.target.value, circuit: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">City *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEvent.city || editingEvent.location}
+                      onChange={(e) =>
+                        setEditingEvent({ ...editingEvent, city: e.target.value, location: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Country *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingEvent.country}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, country: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Flag Emoji</label>
+                    <input
+                      type="text"
+                      value={editingEvent.flag}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, flag: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Full Address</label>
+                    <input
+                      type="text"
+                      value={editingEvent.fullAddress || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, fullAddress: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Google Maps URL</label>
+                    <input
+                      type="text"
+                      value={editingEvent.googleMapsUrl || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, googleMapsUrl: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 4: INDEPENDENT MEDIA MANAGEMENT */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-4">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  4. Independent Event Media Assets
+                </div>
+
+                {/* Detail Banner */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">
+                    Event Detail Page Banner Image (1920 × 820 px)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'edit_event_banner' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>Upload Detail Banner</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_banner', (url) => {
+                            setEditingEvent((prev) => (prev ? { ...prev, detailBannerImage: url, banner: url } : prev));
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={editingEvent.detailBannerImage || editingEvent.banner || ''}
+                      onChange={(e) =>
+                        setEditingEvent({ ...editingEvent, detailBannerImage: e.target.value, banner: e.target.value })
+                      }
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Thumbnail & Listing Images */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">Event Thumbnail Image (800 × 600 px)</label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'edit_event_thumb' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_thumb', (url) => {
+                              setEditingEvent((prev) => (prev ? { ...prev, thumbnailImage: url } : prev));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Thumbnail URL"
+                        value={editingEvent.thumbnailImage || ''}
+                        onChange={(e) => setEditingEvent({ ...editingEvent, thumbnailImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
                     </div>
                   </div>
-                )}
-              </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Description</label>
-                <textarea
-                  rows={3}
-                  value={editingEvent.description}
-                  onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">Event Listing Image (800 × 500 px)</label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'edit_event_listing' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_listing', (url) => {
+                              setEditingEvent((prev) => (prev ? { ...prev, listingImage: url } : prev));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Listing URL"
+                        value={editingEvent.listingImage || ''}
+                        onChange={(e) => setEditingEvent({ ...editingEvent, listingImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="edit-evt-featured"
-                  checked={editingEvent.featured}
-                  onChange={(e) => setEditingEvent({ ...editingEvent, featured: e.target.checked })}
-                  className="rounded text-[#123B67] accent-[#123B67]"
-                />
-                <label htmlFor="edit-evt-featured" className="text-[#0B1F3A] font-bold cursor-pointer">
-                  Feature on Homepage
-                </label>
+                {/* Venue Map */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">Venue / Seating Map Image (1200 × 800 px)</label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'edit_event_venue_map' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>Upload Venue Map</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_venue_map', (url) => {
+                            setEditingEvent((prev) => (prev ? { ...prev, circuitMapSvg: url } : prev));
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={editingEvent.circuitMapSvg || ''}
+                      onChange={(e) => setEditingEvent({ ...editingEvent, circuitMapSvg: e.target.value })}
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                    {editingEvent.circuitMapSvg && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingEvent({ ...editingEvent, circuitMapSvg: '' })}
+                        className="px-2.5 py-2 bg-red-50 text-red-600 rounded-lg font-bold text-xs cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Event Gallery Images */}
+                <div className="space-y-1.5">
+                  <label className="block text-[#0B1F3A] font-bold">
+                    Event Gallery Images ({(editingEvent.galleryImages || []).length})
+                  </label>
+                  <div className="flex gap-2">
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                      {uploadingField === 'edit_event_gallery' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      <span>Upload Gallery Photo</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="hidden"
+                        disabled={uploadingField !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleCloudinaryUpload(file, 'mastrotickets/events', 'edit_event_gallery', (url) => {
+                            setEditingEvent((prev) =>
+                              prev ? { ...prev, galleryImages: [...(prev.galleryImages || []), url] } : prev
+                            );
+                          });
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Paste gallery image URL"
+                      value={editEventGalleryUrl}
+                      onChange={(e) => setEditEventGalleryUrl(e.target.value)}
+                      className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editEventGalleryUrl.trim()) return;
+                        setEditingEvent({
+                          ...editingEvent,
+                          galleryImages: [...(editingEvent.galleryImages || []), editEventGalleryUrl.trim()],
+                        });
+                        setEditEventGalleryUrl('');
+                      }}
+                      className="px-3 py-2 bg-[#123B67] text-white rounded-lg font-bold text-xs cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                  {(editingEvent.galleryImages || []).length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {(editingEvent.galleryImages || []).map((imgUrl, idx) => (
+                        <div key={idx} className="relative group w-20 h-14 rounded-lg overflow-hidden border border-[#E2E8F0]">
+                          <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingEvent({
+                                ...editingEvent,
+                                galleryImages: (editingEvent.galleryImages || []).filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-0.5 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {uploadError && <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>}
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -2916,7 +4717,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   type="submit"
                   className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs"
                 >
-                  Update Event
+                  Save Event Changes
                 </button>
               </div>
             </form>
@@ -2925,304 +4726,858 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       )}
 
       {/* ====================================================
-          MODAL: ADD NEW TICKET
+          MODAL: ADD NEW TICKET (3-SECTION DYNAMIC SYSTEM)
          ==================================================== */}
       {isAddingTicket && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-4xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
-              <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Add Ticket / Grandstand Pass
-              </h3>
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  Create Dynamic Ticket Pass
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Section 1: Ticket Info & Media · Section 2: Details, Features & Pricing · Section 3: Package & Category-Specific Fields
+                </p>
+              </div>
               <button onClick={() => setIsAddingTicket(false)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTicket} className="space-y-4">
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Ticket Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. North Grandstand - Turn 5 Covered (3-Day)"
-                  value={ticketForm.name}
-                  onChange={(e) => setTicketForm({ ...ticketForm, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Event</label>
-                  <select
-                    value={ticketForm.eventId || events[0]?.id || 'abu-dhabi-grand-prix'}
-                    onChange={(e) => setTicketForm({ ...ticketForm, eventId: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    {events.length > 0 ? (
-                      events.map((evt) => (
-                        <option key={evt.id} value={evt.id}>
-                          {evt.name}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="abu-dhabi-grand-prix">Abu Dhabi Grand Prix &amp; After-Race Concerts</option>
-                    )}
-                  </select>
+            <form onSubmit={handleCreateTicket} className="space-y-5">
+              {/* SECTION 1 — TICKET INFORMATION & INDEPENDENT MEDIA */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  Section 1 — Ticket Information & Independent Media
                 </div>
-
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Category</label>
-                  <select
-                    value={ticketForm.category}
-                    onChange={(e) => {
-                      const nextCategory = e.target.value as TicketCategory;
-                      const allowedDays = getRaceDayOptionsForCategory(nextCategory);
-                      const nextRaceDay = allowedDays.includes(ticketForm.raceDay)
-                        ? ticketForm.raceDay
-                        : (allowedDays[0] || '3-Day Package');
-                      setTicketForm({
-                        ...ticketForm,
-                        category: nextCategory,
-                        raceDay: nextRaceDay,
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    {categories.length > 0 ? (
-                      categories.map((c) => (
-                        <option key={c.id} value={c.slug}>
-                          {c.name}
-                        </option>
-                      ))
-                    ) : (
-                      <>
-                        <option value="grandstand">Grandstand</option>
-                        <option value="general_admission">General Admission</option>
-                        <option value="vip_hospitality">VIP Hospitality</option>
-                        <option value="concert">After-Race Concert</option>
-                      </>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[#64748B] font-bold">Race Day Option</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetCat = categories.find((c) => c.slug === ticketForm.category);
-                        setIsAddingTicket(false);
-                        setActiveTab('categories');
-                        if (targetCat) {
-                          openEditCategoryModal(targetCat);
-                        } else {
-                          openAddCategoryModal();
-                        }
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Associated Event *</label>
+                    <select
+                      value={ticketForm.eventId || events[0]?.id || ''}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const ev = events.find((item) => item.id === nextId);
+                        setTicketForm({
+                          ...ticketForm,
+                          eventId: nextId,
+                          eventType: ev?.eventType || ticketForm.eventType,
+                        });
                       }}
-                      className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
                     >
-                      Edit Race Day Options
-                    </button>
+                      {events.map((evt) => (
+                        <option key={evt.id} value={evt.id}>
+                          {evt.name} ({EVENT_TYPE_LABELS[evt.eventType || 'motorsport']})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Enter ticket pass title"
+                      value={ticketForm.name}
+                      onChange={(e) => setTicketForm({ ...ticketForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Category</label>
+                    <select
+                      value={ticketForm.category}
+                      onChange={(e) => {
+                        const nextCategory = e.target.value as TicketCategory;
+                        const allowedDays = getRaceDayOptionsForCategory(nextCategory);
+                        setTicketForm({
+                          ...ticketForm,
+                          category: nextCategory,
+                          raceDay: allowedDays.includes(ticketForm.raceDay) ? ticketForm.raceDay : (allowedDays[0] || 'Full Event Pass'),
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.slug}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Type / Tier</label>
+                    <input
+                      type="text"
+                      placeholder="Standard, General Admission, VIP, Gold, Platinum..."
+                      value={ticketForm.ticketType}
+                      onChange={(e) => setTicketForm({ ...ticketForm, ticketType: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Session / Day Option</label>
+                    <select
+                      value={ticketForm.raceDay}
+                      onChange={(e) => setTicketForm({ ...ticketForm, raceDay: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {Array.from(new Set([...getRaceDayOptionsForCategory(ticketForm.category), ...(ticketForm.raceDay ? [ticketForm.raceDay] : [])])).map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Section, Stand, or Zone"
+                      value={ticketForm.section}
+                      onChange={(e) => setTicketForm({ ...ticketForm, section: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Independent Ticket Cover Image & Package Image */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Independent Ticket Cover Image (800 × 500 px)
+                    </label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'add_ticket_image' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'add_ticket_image', (url) => {
+                              setTicketForm((prev) => ({ ...prev, coverImage: url, imageUrl: url }));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Ticket Cover URL"
+                        value={ticketForm.coverImage || ticketForm.imageUrl}
+                        onChange={(e) => setTicketForm({ ...ticketForm, coverImage: e.target.value, imageUrl: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Independent Ticket Package Image (Optional · 800 × 500 px)
+                    </label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'add_ticket_pkg_image' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'add_ticket_pkg_image', (url) => {
+                              setTicketForm((prev) => ({ ...prev, packageImage: url }));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Package Image URL"
+                        value={ticketForm.packageImage}
+                        onChange={(e) => setTicketForm({ ...ticketForm, packageImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2 — TICKET DETAILS, FEATURES, BENEFITS & PRICING */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  Section 2 — Ticket Details, Editable Features & Pricing
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Short Description</label>
+                    <input
+                      type="text"
+                      placeholder="Concise summary shown on ticket card"
+                      value={ticketForm.shortDescription}
+                      onChange={(e) => setTicketForm({ ...ticketForm, shortDescription: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Access & Gate Information</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Gate 3 Fast-Track Entry, Digital QR Transfer"
+                      value={ticketForm.accessInfo}
+                      onChange={(e) => setTicketForm({ ...ticketForm, accessInfo: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Full Ticket Description</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Detailed description of view, experience, and ticket inclusions..."
+                    value={ticketForm.description}
+                    onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+
+                {/* Editable Features & Benefits Lists */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Ticket Features ({ticketForm.features.length})
+                    </label>
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                      {ticketForm.features.map((feat, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={feat}
+                            onChange={(e) => {
+                              const next = [...ticketForm.features];
+                              next[idx] = e.target.value;
+                              setTicketForm({ ...ticketForm, features: next });
+                            }}
+                            className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTicketForm({
+                                ...ticketForm,
+                                features: ticketForm.features.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Add feature..."
+                        value={newFeatureInput}
+                        onChange={(e) => setNewFeatureInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && newFeatureInput.trim()) {
+                            e.preventDefault();
+                            setTicketForm({ ...ticketForm, features: [...ticketForm.features, newFeatureInput.trim()] });
+                            setNewFeatureInput('');
+                          }
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newFeatureInput.trim()) return;
+                          setTicketForm({ ...ticketForm, features: [...ticketForm.features, newFeatureInput.trim()] });
+                          setNewFeatureInput('');
+                        }}
+                        className="px-2.5 py-1 bg-[#0B1F3A] text-white rounded font-bold text-xs cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Ticket Benefits / Perks ({ticketForm.benefits.length})
+                    </label>
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                      {ticketForm.benefits.map((ben, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={ben}
+                            onChange={(e) => {
+                              const next = [...ticketForm.benefits];
+                              next[idx] = e.target.value;
+                              setTicketForm({ ...ticketForm, benefits: next });
+                            }}
+                            className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTicketForm({
+                                ...ticketForm,
+                                benefits: ticketForm.benefits.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Add VIP benefit or perk..."
+                        value={newBenefitInput}
+                        onChange={(e) => setNewBenefitInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && newBenefitInput.trim()) {
+                            e.preventDefault();
+                            setTicketForm({ ...ticketForm, benefits: [...ticketForm.benefits, newBenefitInput.trim()] });
+                            setNewBenefitInput('');
+                          }
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newBenefitInput.trim()) return;
+                          setTicketForm({ ...ticketForm, benefits: [...ticketForm.benefits, newBenefitInput.trim()] });
+                          setNewBenefitInput('');
+                        }}
+                        className="px-2.5 py-1 bg-[#123B67] text-white rounded font-bold text-xs cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pricing, VAT & Inventory */}
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Price ($) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={ticketForm.price}
+                      onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Available Qty *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={ticketForm.availableQuantity}
+                      onChange={(e) => {
+                        const avail = Math.max(0, Number(e.target.value) || 0);
+                        setTicketForm({
+                          ...ticketForm,
+                          availableQuantity: avail,
+                          capacity: Math.max(ticketForm.capacity, avail),
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Total Capacity *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={ticketForm.capacity}
+                      onChange={(e) => setTicketForm({ ...ticketForm, capacity: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Max Per Order</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={ticketForm.maxPerOrder}
+                      onChange={(e) => setTicketForm({ ...ticketForm, maxPerOrder: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                    <select
+                      value={ticketForm.status}
+                      onChange={(e) => setTicketForm({ ...ticketForm, status: e.target.value as any })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="available">Available</option>
+                      <option value="low_inventory">Low Inventory</option>
+                      <option value="sold_out">Sold Out</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                    <input
+                      type="number"
+                      value={ticketForm.displayOrder}
+                      onChange={(e) => setTicketForm({ ...ticketForm, displayOrder: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-white border border-[#E2E8F0] rounded-lg items-center">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="addVatIncluded"
+                      checked={ticketForm.vatIncluded ?? true}
+                      onChange={(e) => setTicketForm({ ...ticketForm, vatIncluded: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#123B67] cursor-pointer"
+                    />
+                    <label htmlFor="addVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
+                      VAT Included
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={ticketForm.vatRate ?? 5}
+                      onChange={(e) => setTicketForm({ ...ticketForm, vatRate: Number(e.target.value) })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Sale Start Date</label>
+                    <input
+                      type="date"
+                      value={ticketForm.saleStartDate}
+                      onChange={(e) => setTicketForm({ ...ticketForm, saleStartDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Sale End Date</label>
+                    <input
+                      type="date"
+                      value={ticketForm.saleEndDate}
+                      onChange={(e) => setTicketForm({ ...ticketForm, saleEndDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                </div>
+                {!ticketForm.vatIncluded && ticketForm.price > 0 && (
+                  <p className="text-[11px] text-[#15803D] font-bold">
+                    VAT Excluded Preview: Base ${ticketForm.price.toFixed(2)} + {ticketForm.vatRate || 5}% VAT = ${(ticketForm.price * (1 + (ticketForm.vatRate || 5) / 100)).toFixed(2)} Total
+                  </p>
+                )}
+              </div>
+
+              {/* SECTION 3 — PACKAGE CONFIGURATION & DYNAMIC CATEGORY-SPECIFIC FIELDS */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-1.5">
+                  <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider">
+                    Section 3 — Package Configuration & Dynamic Category-Specific Fields
                   </div>
                   <select
-                    value={ticketForm.raceDay}
-                    onChange={(e) => setTicketForm({ ...ticketForm, raceDay: e.target.value as RaceDayOption })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    value={ticketForm.eventType}
+                    onChange={(e) => setTicketForm({ ...ticketForm, eventType: e.target.value as EventTypeKind })}
+                    className="px-2.5 py-1 bg-white border border-[#123B67] rounded-lg text-xs font-bold text-[#123B67] cursor-pointer"
                   >
-                    {Array.from(
-                      new Set([
-                        ...getRaceDayOptionsForCategory(ticketForm.category),
-                        ...(ticketForm.raceDay ? [ticketForm.raceDay] : []),
-                      ])
-                    ).map((dayOption) => (
-                      <option key={dayOption} value={dayOption}>
-                        {dayOption}
-                      </option>
+                    {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((k) => (
+                      <option key={k} value={k}>Schema: {EVENT_TYPE_LABELS[k]}</option>
                     ))}
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Grandstand / Sector</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Turn 5 Hairpin Covered"
-                    value={ticketForm.section}
-                    onChange={(e) => setTicketForm({ ...ticketForm, section: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Price ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={ticketForm.price}
-                    onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                  {!ticketForm.vatIncluded && ticketForm.price > 0 && (
-                    <span className="text-[11px] text-[#15803D] font-medium mt-1 block">
-                      VAT Included Price: ${ (ticketForm.price * (1 + (ticketForm.vatRate || 5) / 100)).toFixed(2) } ({ticketForm.vatRate || 5}% VAT excluded)
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Fee ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={ticketForm.fee}
-                    onChange={(e) => setTicketForm({ ...ticketForm, fee: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Capacity</label>
-                  <input
-                    type="number"
-                    required
-                    value={ticketForm.capacity}
-                    onChange={(e) => setTicketForm({ ...ticketForm, capacity: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Available Qty</label>
-                  <input
-                    type="number"
-                    required
-                    value={ticketForm.availableQuantity}
-                    onChange={(e) => {
-                      const nextAvail = Math.max(0, Number(e.target.value) || 0);
-                      setTicketForm({
-                        ...ticketForm,
-                        availableQuantity: nextAvail,
-                        capacity: Math.max(ticketForm.capacity, nextAvail),
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl items-center">
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    id="addVatIncluded"
-                    checked={ticketForm.vatIncluded ?? true}
-                    onChange={(e) => setTicketForm({ ...ticketForm, vatIncluded: e.target.checked })}
-                    className="w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
-                  />
-                  <label htmlFor="addVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
-                    VAT Included in Price
-                  </label>
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    value={ticketForm.vatRate ?? 5}
-                    onChange={(e) => setTicketForm({ ...ticketForm, vatRate: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[#64748B] font-bold">
-                    Ticket Image (Cloudinary){' '}
-                    <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                      (Recommended: 800 × 600 px · 4:3 Card Format)
-                    </span>
-                  </label>
-                  {cloudinaryReady === false && (
-                    <span className="text-[10px] text-amber-700 font-medium">
-                      Set CLOUDINARY_* env vars to enable direct upload
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'add_ticket_image' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'add_ticket_image' ? 'Uploading...' : 'Upload to Cloudinary'}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
+                {/* Package Association */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Link Reusable Ticket Package</label>
+                    <select
+                      value={ticketForm.packageId}
                       onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'add_ticket_image', (url) => {
-                          setTicketForm((prev) => ({ ...prev, imageUrl: url }));
+                        const pkgId = e.target.value;
+                        const pkg = ticketPackages.find((p) => p.id === pkgId);
+                        setTicketForm({
+                          ...ticketForm,
+                          packageId: pkgId,
+                          packageName: pkg?.name || ticketForm.packageName,
+                          packageDescription: pkg?.description || ticketForm.packageDescription,
+                          packageImage: pkg?.imageUrl || ticketForm.packageImage,
                         });
-                        e.target.value = '';
                       }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="">— Custom / Standalone Ticket —</option>
+                      {ticketPackages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>{pkg.name} ({pkg.tier})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Custom Package Title</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Gold VIP Hospitality Package"
+                      value={ticketForm.packageName}
+                      onChange={(e) => setTicketForm({ ...ticketForm, packageName: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                     />
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="https://res.cloudinary.com/... (auto-filled on upload)"
-                    value={ticketForm.imageUrl}
-                    onChange={(e) => setTicketForm({ ...ticketForm, imageUrl: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Package Summary</label>
+                    <input
+                      type="text"
+                      placeholder="Package tier overview"
+                      value={ticketForm.packageDescription}
+                      onChange={(e) => setTicketForm({ ...ticketForm, packageDescription: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
                 </div>
-                {uploadError && (
-                  <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>
-                )}
-                {ticketForm.imageUrl && !ticketForm.imageUrl.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={ticketForm.imageUrl}
-                      alt="Ticket preview"
-                      className="w-16 h-12 object-cover rounded border border-[#E2E8F0]"
-                    />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A]">Cloudinary Asset Linked</div>
-                      <div className="truncate max-w-sm">{ticketForm.imageUrl}</div>
+
+                {/* A. MOTORSPORT FIELDS */}
+                {ticketForm.eventType === 'motorsport' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2.5">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Formula 1 & Motorsport Specific Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Race Weekend Day (e.g. Fri-Sun)"
+                        value={ticketForm.motorsportDetails.raceWeekendDay || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, raceWeekendDay: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={ticketForm.motorsportDetails.sessionType || 'Full Weekend'}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, sessionType: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="Full Weekend">Full Weekend</option>
+                        <option value="Practice">Practice</option>
+                        <option value="Qualifying">Qualifying</option>
+                        <option value="Sprint">Sprint</option>
+                        <option value="Main Race">Main Race</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Grandstand Name"
+                        value={ticketForm.motorsportDetails.grandstand || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, grandstand: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Seating Section / Turn"
+                        value={ticketForm.motorsportDetails.seatingSection || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, seatingSection: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Seat Info (Numbered / Covered)"
+                        value={ticketForm.motorsportDetails.seatInfo || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, seatInfo: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Hospitality Access"
+                        value={ticketForm.motorsportDetails.hospitalityAccess || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, hospitalityAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Paddock / Pit Lane Access"
+                        value={ticketForm.motorsportDetails.paddockAccess || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, paddockAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Package Inclusions"
+                        value={ticketForm.motorsportDetails.packageInclusions || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, motorsportDetails: { ...ticketForm.motorsportDetails, packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
                     </div>
                   </div>
                 )}
-              </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Features / Inclusions (comma-separated)</label>
-                <input
-                  type="text"
-                  placeholder="Covered Roof, Giant Screen View, F1 Fanzone Access"
-                  value={ticketForm.features}
-                  onChange={(e) => setTicketForm({ ...ticketForm, features: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
+                {/* B. CONCERT FIELDS */}
+                {ticketForm.eventType === 'concert' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2.5">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Concert Specific Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Artist / Performer Lineup"
+                        value={ticketForm.concertDetails.artistInfo || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, artistInfo: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={ticketForm.concertDetails.performanceDate || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, performanceDate: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Performance Time (e.g. 20:30)"
+                        value={ticketForm.concertDetails.performanceTime || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, performanceTime: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={ticketForm.concertDetails.seatingMode || 'standing'}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, seatingMode: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="standing">Standing Floor</option>
+                        <option value="seated">Reserved Seated</option>
+                        <option value="mixed">Mixed Standing / Seated</option>
+                      </select>
+                      <select
+                        value={ticketForm.concertDetails.accessTier || 'general_admission'}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, accessTier: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="general_admission">General Admission</option>
+                        <option value="front_row">Golden Circle / Front Row</option>
+                        <option value="vip_access">VIP Access</option>
+                        <option value="hospitality">VIP Hospitality Suite</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Seating Section / Arena Block"
+                        value={ticketForm.concertDetails.seatingSection || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, seatingSection: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Age Restrictions (e.g. 16+, All Ages)"
+                        value={ticketForm.concertDetails.ageRestrictions || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, ageRestrictions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Entry Gate / Package Inclusions"
+                        value={ticketForm.concertDetails.packageInclusions || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, concertDetails: { ...ticketForm.concertDetails, packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Description</label>
-                <textarea
-                  rows={2}
-                  value={ticketForm.description}
-                  onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
+                {/* C. FESTIVAL FIELDS */}
+                {ticketForm.eventType === 'festival' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2.5">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Music Festival Specific Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Festival Day (e.g. Full Weekend, Day 1)"
+                        value={ticketForm.festivalDetails.festivalDay || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, festivalDay: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={ticketForm.festivalDetails.passDuration || 'multi_day'}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, passDuration: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="single_day">Single-Day Pass</option>
+                        <option value="multi_day">Multi-Day Pass</option>
+                      </select>
+                      <select
+                        value={ticketForm.festivalDetails.passTier || 'general_admission'}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, passTier: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="general_admission">General Admission</option>
+                        <option value="weekend_pass">Weekend Pass</option>
+                        <option value="vip_pass">VIP Pass</option>
+                        <option value="hospitality">Backstage / Hospitality</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Camping Access (Included / Not Included)"
+                        value={ticketForm.festivalDetails.campingAccess || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, campingAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Fast-Track Entry"
+                        value={ticketForm.festivalDetails.fastTrackEntry || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, fastTrackEntry: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Package Inclusions"
+                        value={ticketForm.festivalDetails.packageInclusions || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, festivalDetails: { ...ticketForm.festivalDetails, packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* D. SPORTS EVENTS FIELDS */}
+                {ticketForm.eventType === 'sports' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2.5">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Sports Event Specific Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Home Team / Player 1"
+                        value={ticketForm.sportsDetails.homeTeam || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, homeTeam: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Away Team / Player 2"
+                        value={ticketForm.sportsDetails.awayTeam || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, awayTeam: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Competition / League"
+                        value={ticketForm.sportsDetails.competition || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, competition: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={ticketForm.sportsDetails.matchDate || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, matchDate: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Match Time (e.g. 20:00)"
+                        value={ticketForm.sportsDetails.matchTime || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, matchTime: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Stand / Tribune"
+                        value={ticketForm.sportsDetails.stand || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, stand: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Section / Block / Row"
+                        value={ticketForm.sportsDetails.section || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, section: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Hospitality Package"
+                        value={ticketForm.sportsDetails.hospitalityPackage || ''}
+                        onChange={(e) => setTicketForm({ ...ticketForm, sportsDetails: { ...ticketForm.sportsDetails, hospitalityPackage: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* E. DYNAMIC CUSTOM ATTRIBUTES (All event types, especially Entertainment/Conferences/Exhibitions/Other) */}
+                <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#0B1F3A] uppercase">
+                      Custom Ticket Attributes ({ticketForm.customAttributes.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTicketForm({
+                          ...ticketForm,
+                          customAttributes: [...ticketForm.customAttributes, { label: '', value: '' }],
+                        })
+                      }
+                      className="px-2.5 py-1 bg-[#0B1F3A] text-white rounded font-bold text-[10px] cursor-pointer"
+                    >
+                      + Add Custom Field
+                    </button>
+                  </div>
+                  {ticketForm.customAttributes.map((attr, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Field Label (e.g. Dress Code, Speaker Hall)"
+                        value={attr.label}
+                        onChange={(e) => {
+                          const next = [...ticketForm.customAttributes];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          setTicketForm({ ...ticketForm, customAttributes: next });
+                        }}
+                        className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Field Value"
+                        value={attr.value}
+                        onChange={(e) => {
+                          const next = [...ticketForm.customAttributes];
+                          next[idx] = { ...next[idx], value: e.target.value };
+                          setTicketForm({ ...ticketForm, customAttributes: next });
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTicketForm({
+                            ...ticketForm,
+                            customAttributes: ticketForm.customAttributes.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="text-red-600 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -3237,7 +5592,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   type="submit"
                   className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs"
                 >
-                  Create Ticket
+                  Create Ticket Pass
                 </button>
               </div>
             </form>
@@ -3246,266 +5601,842 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       )}
 
       {/* ====================================================
-          MODAL: EDIT TICKET
+          MODAL: FULL EDIT TICKET (ALL 3 SECTIONS EDITABLE)
          ==================================================== */}
       {editingTicket && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-4xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
-              <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Edit Ticket: {editingTicket.name}
-              </h3>
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  Full Edit Ticket: {editingTicket.name}
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Modify all ticket information, independent images, features, benefits, package config, and category-specific fields
+                </p>
+              </div>
               <button onClick={() => setEditingTicket(null)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveTicket} className="space-y-4">
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Ticket Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editingTicket.name}
-                  onChange={(e) => setEditingTicket({ ...editingTicket, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Category</label>
-                  <select
-                    value={editingTicket.category}
-                    onChange={(e) => {
-                      const nextCategory = e.target.value as TicketCategory;
-                      const allowedDays = getRaceDayOptionsForCategory(nextCategory);
-                      const nextRaceDay = allowedDays.includes(editingTicket.raceDay)
-                        ? editingTicket.raceDay
-                        : (allowedDays[0] || editingTicket.raceDay);
-                      setEditingTicket({
-                        ...editingTicket,
-                        category: nextCategory,
-                        raceDay: nextRaceDay,
-                      });
-                    }}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+            <form onSubmit={handleSaveTicket} className="space-y-5">
+              {/* SECTION 1 — TICKET INFO & MEDIA */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  Section 1 — Ticket Information & Independent Media
                 </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[#64748B] font-bold">Race Day Option</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetCat = categories.find((c) => c.slug === editingTicket.category);
-                        setEditingTicket(null);
-                        setActiveTab('categories');
-                        if (targetCat) {
-                          openEditCategoryModal(targetCat);
-                        } else {
-                          openAddCategoryModal();
-                        }
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Associated Event *</label>
+                    <select
+                      value={editingTicket.eventId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const ev = events.find((item) => item.id === nextId);
+                        setEditingTicket({
+                          ...editingTicket,
+                          eventId: nextId,
+                          eventType: ev?.eventType || editingTicket.eventType || 'motorsport',
+                        });
                       }}
-                      className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
                     >
-                      Edit Race Day Options
-                    </button>
+                      {events.map((evt) => (
+                        <option key={evt.id} value={evt.id}>{evt.name}</option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    value={editingTicket.raceDay}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, raceDay: e.target.value as RaceDayOption })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    {Array.from(
-                      new Set([
-                        ...getRaceDayOptionsForCategory(editingTicket.category),
-                        ...(editingTicket.raceDay ? [editingTicket.raceDay] : []),
-                      ])
-                    ).map((dayOption) => (
-                      <option key={dayOption} value={dayOption}>
-                        {dayOption}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingTicket.name}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Category</label>
+                    <select
+                      value={editingTicket.category}
+                      onChange={(e) => {
+                        const nextCategory = e.target.value as TicketCategory;
+                        const allowedDays = getRaceDayOptionsForCategory(nextCategory);
+                        setEditingTicket({
+                          ...editingTicket,
+                          category: nextCategory,
+                          raceDay: allowedDays.includes(editingTicket.raceDay) ? editingTicket.raceDay : (allowedDays[0] || editingTicket.raceDay),
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.slug}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Type / Tier</label>
+                    <input
+                      type="text"
+                      value={editingTicket.ticketType || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, ticketType: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Session / Day Option</label>
+                    <select
+                      value={editingTicket.raceDay}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, raceDay: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      {Array.from(new Set([...getRaceDayOptionsForCategory(editingTicket.category), ...(editingTicket.raceDay ? [editingTicket.raceDay] : [])])).map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingTicket.section}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, section: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Independent Cover Image & Package Image */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">Independent Ticket Cover Image (800 × 500 px)</label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'edit_ticket_image' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'edit_ticket_image', (url) => {
+                              setEditingTicket((prev) => (prev ? { ...prev, coverImage: url, imageUrl: url } : prev));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Ticket Cover URL"
+                        value={editingTicket.coverImage || editingTicket.imageUrl || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, coverImage: e.target.value, imageUrl: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[#0B1F3A] font-bold">Independent Package Image (800 × 500 px)</label>
+                    <div className="flex gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                        {uploadingField === 'edit_ticket_pkg_image' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          className="hidden"
+                          disabled={uploadingField !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'edit_ticket_pkg_image', (url) => {
+                              setEditingTicket((prev) => (prev ? { ...prev, packageImage: url } : prev));
+                            });
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Independent Package Image URL"
+                        value={editingTicket.packageImage || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, packageImage: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Section / Grandstand</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingTicket.section}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, section: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
+              {/* SECTION 2 — DETAILS, FEATURES, BENEFITS & PRICING */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider border-b border-[#E2E8F0] pb-1.5">
+                  Section 2 — Ticket Details, Editable Features, Benefits & Pricing
                 </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Status</label>
-                  <select
-                    value={editingTicket.status}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, status: e.target.value as any })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
-                  >
-                    <option value="available">Available</option>
-                    <option value="low_inventory">Low Inventory</option>
-                    <option value="sold_out">Sold Out</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Short Description</label>
+                    <input
+                      type="text"
+                      value={editingTicket.shortDescription || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, shortDescription: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Access & Entry Info</label>
+                    <input
+                      type="text"
+                      value={editingTicket.accessInfo || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, accessInfo: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Price ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={editingTicket.price}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, price: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                  {!editingTicket.vatIncluded && editingTicket.price > 0 && (
-                    <span className="text-[11px] text-[#15803D] font-medium mt-1 block">
-                      VAT Included Price: ${ (editingTicket.price * (1 + (editingTicket.vatRate || 5) / 100)).toFixed(2) } ({editingTicket.vatRate || 5}% VAT excluded)
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Fee ($)</label>
-                  <input
-                    type="number"
-                    required
-                    value={editingTicket.fee}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, fee: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Available Qty</label>
-                  <input
-                    type="number"
-                    required
-                    value={editingTicket.availableQuantity}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, availableQuantity: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">Total Capacity</label>
-                  <input
-                    type="number"
-                    required
-                    value={editingTicket.capacity}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, capacity: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl items-center">
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    id="editVatIncluded"
-                    checked={editingTicket.vatIncluded ?? true}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, vatIncluded: e.target.checked })}
-                    className="w-4 h-4 rounded border-[#CBD5E1] bg-white accent-[#123B67] cursor-pointer"
-                  />
-                  <label htmlFor="editVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
-                    VAT Included in Price
-                  </label>
-                </div>
-                <div>
-                  <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    value={editingTicket.vatRate ?? 5}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, vatRate: Number(e.target.value) })}
+                  <label className="block text-[#64748B] font-bold mb-1">Full Description</label>
+                  <textarea
+                    rows={2}
+                    value={editingTicket.description}
+                    onChange={(e) => setEditingTicket({ ...editingTicket, description: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                   />
                 </div>
+
+                {/* Editable Features & Benefits */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Ticket Features ({(editingTicket.features || []).length})
+                    </label>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {(editingTicket.features || []).map((feat, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={feat}
+                            onChange={(e) => {
+                              const next = [...(editingTicket.features || [])];
+                              next[idx] = e.target.value;
+                              setEditingTicket({ ...editingTicket, features: next });
+                            }}
+                            className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingTicket({
+                                ...editingTicket,
+                                features: (editingTicket.features || []).filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Add feature..."
+                        value={editFeatureInput}
+                        onChange={(e) => setEditFeatureInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && editFeatureInput.trim()) {
+                            e.preventDefault();
+                            setEditingTicket({
+                              ...editingTicket,
+                              features: [...(editingTicket.features || []), editFeatureInput.trim()],
+                            });
+                            setEditFeatureInput('');
+                          }
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editFeatureInput.trim()) return;
+                          setEditingTicket({
+                            ...editingTicket,
+                            features: [...(editingTicket.features || []), editFeatureInput.trim()],
+                          });
+                          setEditFeatureInput('');
+                        }}
+                        className="px-2.5 py-1 bg-[#0B1F3A] text-white rounded font-bold text-xs cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <label className="block text-[#0B1F3A] font-bold">
+                      Ticket Benefits / Perks ({(editingTicket.benefits || []).length})
+                    </label>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {(editingTicket.benefits || []).map((ben, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={ben}
+                            onChange={(e) => {
+                              const next = [...(editingTicket.benefits || [])];
+                              next[idx] = e.target.value;
+                              setEditingTicket({ ...editingTicket, benefits: next });
+                            }}
+                            className="flex-1 px-2 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingTicket({
+                                ...editingTicket,
+                                benefits: (editingTicket.benefits || []).filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="text-red-600 hover:bg-red-50 p-1 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Add benefit..."
+                        value={editBenefitInput}
+                        onChange={(e) => setEditBenefitInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && editBenefitInput.trim()) {
+                            e.preventDefault();
+                            setEditingTicket({
+                              ...editingTicket,
+                              benefits: [...(editingTicket.benefits || []), editBenefitInput.trim()],
+                            });
+                            setEditBenefitInput('');
+                          }
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editBenefitInput.trim()) return;
+                          setEditingTicket({
+                            ...editingTicket,
+                            benefits: [...(editingTicket.benefits || []), editBenefitInput.trim()],
+                          });
+                          setEditBenefitInput('');
+                        }}
+                        className="px-2.5 py-1 bg-[#123B67] text-white rounded font-bold text-xs cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pricing & Inventory */}
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Price ($) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={editingTicket.price}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, price: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Available Qty *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={editingTicket.availableQuantity}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, availableQuantity: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Total Capacity *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={editingTicket.capacity}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, capacity: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Max Per Order</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={editingTicket.maxPerOrder}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, maxPerOrder: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                    <select
+                      value={editingTicket.status}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, status: e.target.value as any })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="available">Available</option>
+                      <option value="low_inventory">Low Inventory</option>
+                      <option value="sold_out">Sold Out</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                    <input
+                      type="number"
+                      value={editingTicket.displayOrder ?? 1}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, displayOrder: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-white border border-[#E2E8F0] rounded-lg items-center">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="editVatIncluded"
+                      checked={editingTicket.vatIncluded ?? true}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, vatIncluded: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#123B67] cursor-pointer"
+                    />
+                    <label htmlFor="editVatIncluded" className="font-bold text-[#0B1F3A] cursor-pointer">
+                      VAT Included
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">VAT Rate (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={editingTicket.vatRate ?? 5}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, vatRate: Number(e.target.value) })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Sale Start Date</label>
+                    <input
+                      type="date"
+                      value={editingTicket.saleStartDate || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, saleStartDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Sale End Date</label>
+                    <input
+                      type="date"
+                      value={editingTicket.saleEndDate || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, saleEndDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-[#64748B] font-bold">
-                  Ticket Image (Cloudinary){' '}
-                  <span className="text-[10px] font-normal text-[#64748B] block sm:inline sm:ml-1">
-                    (Recommended: 800 × 600 px · 4:3 Card Format)
-                  </span>
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0 transition-colors">
-                    {uploadingField === 'edit_ticket_image' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5" />
-                    )}
-                    <span>{uploadingField === 'edit_ticket_image' ? 'Uploading...' : 'Upload to Cloudinary'}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      disabled={uploadingField !== null}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'edit_ticket_image', (url) => {
-                          setEditingTicket((prev) => {
-                            if (!prev) return prev;
-                            const updated = { ...prev, imageUrl: url };
-                            updateTicket(updated);
-                            return updated;
-                          });
-                        });
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="https://res.cloudinary.com/... (auto-filled on upload)"
-                    value={editingTicket.imageUrl || ''}
-                    onChange={(e) => setEditingTicket({ ...editingTicket, imageUrl: e.target.value })}
-                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                  />
+              {/* SECTION 3 — PACKAGE & CATEGORY-SPECIFIC FIELDS */}
+              <div className="p-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-1.5">
+                  <div className="font-sports font-black text-xs text-[#0B1F3A] uppercase tracking-wider">
+                    Section 3 — Package Configuration & Category-Specific Fields
+                  </div>
+                  <select
+                    value={editingTicket.eventType || 'motorsport'}
+                    onChange={(e) => setEditingTicket({ ...editingTicket, eventType: e.target.value as EventTypeKind })}
+                    className="px-2.5 py-1 bg-white border border-[#123B67] rounded-lg text-xs font-bold text-[#123B67] cursor-pointer"
+                  >
+                    {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((k) => (
+                      <option key={k} value={k}>Schema: {EVENT_TYPE_LABELS[k]}</option>
+                    ))}
+                  </select>
                 </div>
-                {uploadError && (
-                  <p className="text-[11px] text-red-600 font-medium">{uploadError}</p>
-                )}
-                {editingTicket.imageUrl && !editingTicket.imageUrl.startsWith('blob:') && (
-                  <div className="flex items-center gap-3 p-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg">
-                    <img
-                      src={editingTicket.imageUrl}
-                      alt="Ticket preview"
-                      className="w-16 h-12 object-cover rounded border border-[#E2E8F0]"
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Link Ticket Package</label>
+                    <select
+                      value={editingTicket.packageId || ''}
+                      onChange={(e) => {
+                        const pkgId = e.target.value;
+                        const pkg = ticketPackages.find((p) => p.id === pkgId);
+                        setEditingTicket({
+                          ...editingTicket,
+                          packageId: pkgId,
+                          packageName: pkg?.name || editingTicket.packageName,
+                          packageDescription: pkg?.description || editingTicket.packageDescription,
+                          packageImage: pkg?.imageUrl || editingTicket.packageImage,
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                    >
+                      <option value="">— Custom / Standalone Ticket —</option>
+                      {ticketPackages.map((pkg) => (
+                        <option key={pkg.id} value={pkg.id}>{pkg.name} ({pkg.tier})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Package Title</label>
+                    <input
+                      type="text"
+                      value={editingTicket.packageName || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, packageName: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                     />
-                    <div className="text-[11px] text-[#475569] truncate">
-                      <div className="font-semibold text-[#0B1F3A]">Cloudinary Asset Linked</div>
-                      <div className="truncate max-w-sm">{editingTicket.imageUrl}</div>
+                  </div>
+                  <div>
+                    <label className="block text-[#64748B] font-bold mb-1">Package Summary</label>
+                    <input
+                      type="text"
+                      value={editingTicket.packageDescription || ''}
+                      onChange={(e) => setEditingTicket({ ...editingTicket, packageDescription: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* A. MOTORSPORT */}
+                {(editingTicket.eventType || 'motorsport') === 'motorsport' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Formula 1 & Motorsport Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Race Weekend Day"
+                        value={editingTicket.motorsportDetails?.raceWeekendDay || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), raceWeekendDay: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={editingTicket.motorsportDetails?.sessionType || 'Full Weekend'}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), sessionType: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="Full Weekend">Full Weekend</option>
+                        <option value="Practice">Practice</option>
+                        <option value="Qualifying">Qualifying</option>
+                        <option value="Sprint">Sprint</option>
+                        <option value="Main Race">Main Race</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Grandstand"
+                        value={editingTicket.motorsportDetails?.grandstand || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), grandstand: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Seating Section"
+                        value={editingTicket.motorsportDetails?.seatingSection || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), seatingSection: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Seat Info"
+                        value={editingTicket.motorsportDetails?.seatInfo || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), seatInfo: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Hospitality Access"
+                        value={editingTicket.motorsportDetails?.hospitalityAccess || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), hospitalityAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Paddock Access"
+                        value={editingTicket.motorsportDetails?.paddockAccess || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), paddockAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Package Inclusions"
+                        value={editingTicket.motorsportDetails?.packageInclusions || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, motorsportDetails: { ...(editingTicket.motorsportDetails || {}), packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
                     </div>
                   </div>
                 )}
-              </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Description</label>
-                <textarea
-                  rows={3}
-                  value={editingTicket.description}
-                  onChange={(e) => setEditingTicket({ ...editingTicket, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
-                />
+                {/* B. CONCERT */}
+                {editingTicket.eventType === 'concert' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Concert Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Artist / Performer"
+                        value={editingTicket.concertDetails?.artistInfo || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), artistInfo: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={editingTicket.concertDetails?.performanceDate || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), performanceDate: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Performance Time"
+                        value={editingTicket.concertDetails?.performanceTime || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), performanceTime: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={editingTicket.concertDetails?.seatingMode || 'standing'}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), seatingMode: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="standing">Standing</option>
+                        <option value="seated">Seated</option>
+                        <option value="mixed">Mixed</option>
+                      </select>
+                      <select
+                        value={editingTicket.concertDetails?.accessTier || 'general_admission'}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), accessTier: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="general_admission">General Admission</option>
+                        <option value="front_row">Front Row / Golden Circle</option>
+                        <option value="vip_access">VIP Access</option>
+                        <option value="hospitality">Hospitality</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Seating Section"
+                        value={editingTicket.concertDetails?.seatingSection || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), seatingSection: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Age Restrictions"
+                        value={editingTicket.concertDetails?.ageRestrictions || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), ageRestrictions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Package Inclusions"
+                        value={editingTicket.concertDetails?.packageInclusions || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, concertDetails: { ...(editingTicket.concertDetails || {}), packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* C. FESTIVAL */}
+                {editingTicket.eventType === 'festival' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Festival Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Festival Day"
+                        value={editingTicket.festivalDetails?.festivalDay || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), festivalDay: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <select
+                        value={editingTicket.festivalDetails?.passDuration || 'multi_day'}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), passDuration: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="single_day">Single-Day Pass</option>
+                        <option value="multi_day">Multi-Day Pass</option>
+                      </select>
+                      <select
+                        value={editingTicket.festivalDetails?.passTier || 'general_admission'}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), passTier: e.target.value as any } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs cursor-pointer"
+                      >
+                        <option value="general_admission">General Admission</option>
+                        <option value="weekend_pass">Weekend Pass</option>
+                        <option value="vip_pass">VIP Pass</option>
+                        <option value="hospitality">Hospitality</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Camping Access"
+                        value={editingTicket.festivalDetails?.campingAccess || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), campingAccess: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Fast-Track Entry"
+                        value={editingTicket.festivalDetails?.fastTrackEntry || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), fastTrackEntry: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Package Inclusions"
+                        value={editingTicket.festivalDetails?.packageInclusions || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, festivalDetails: { ...(editingTicket.festivalDetails || {}), packageInclusions: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* D. SPORTS */}
+                {editingTicket.eventType === 'sports' && (
+                  <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                    <div className="text-[11px] font-bold text-[#123B67] uppercase">Sports Event Attributes</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Home Team"
+                        value={editingTicket.sportsDetails?.homeTeam || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), homeTeam: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Away Team"
+                        value={editingTicket.sportsDetails?.awayTeam || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), awayTeam: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Competition"
+                        value={editingTicket.sportsDetails?.competition || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), competition: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={editingTicket.sportsDetails?.matchDate || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), matchDate: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Match Time"
+                        value={editingTicket.sportsDetails?.matchTime || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), matchTime: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Stand / Tribune"
+                        value={editingTicket.sportsDetails?.stand || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), stand: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Section / Block / Row"
+                        value={editingTicket.sportsDetails?.section || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), section: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Hospitality Package"
+                        value={editingTicket.sportsDetails?.hospitalityPackage || ''}
+                        onChange={(e) => setEditingTicket({ ...editingTicket, sportsDetails: { ...(editingTicket.sportsDetails || {}), hospitalityPackage: e.target.value } })}
+                        className="px-2.5 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* E. CUSTOM ATTRIBUTES */}
+                <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#0B1F3A] uppercase">
+                      Custom Ticket Attributes ({(editingTicket.customAttributes || []).length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingTicket({
+                          ...editingTicket,
+                          customAttributes: [...(editingTicket.customAttributes || []), { label: '', value: '' }],
+                        })
+                      }
+                      className="px-2.5 py-1 bg-[#0B1F3A] text-white rounded font-bold text-[10px] cursor-pointer"
+                    >
+                      + Add Custom Field
+                    </button>
+                  </div>
+                  {(editingTicket.customAttributes || []).map((attr, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Field Label"
+                        value={attr.label}
+                        onChange={(e) => {
+                          const next = [...(editingTicket.customAttributes || [])];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          setEditingTicket({ ...editingTicket, customAttributes: next });
+                        }}
+                        className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Field Value"
+                        value={attr.value}
+                        onChange={(e) => {
+                          const next = [...(editingTicket.customAttributes || [])];
+                          next[idx] = { ...next[idx], value: e.target.value };
+                          setEditingTicket({ ...editingTicket, customAttributes: next });
+                        }}
+                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTicket({
+                            ...editingTicket,
+                            customAttributes: (editingTicket.customAttributes || []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="text-red-600 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
@@ -3520,7 +6451,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   type="submit"
                   className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs"
                 >
-                  Save Changes
+                  Save All Ticket Changes
                 </button>
               </div>
             </form>
@@ -3536,7 +6467,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-lg w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
-                Add Ticket Category
+                Add Event & Ticket Category
               </h3>
               <button onClick={() => setIsAddingCategory(false)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
@@ -3545,29 +6476,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
             <form onSubmit={handleCreateCategory} className="space-y-3">
               <div>
-                <label className="block text-[#64748B] font-bold mb-1">Category Name</label>
+                <label className="block text-[#64748B] font-bold mb-1">Category Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Covered Grandstands"
+                  placeholder="e.g. Live Concerts, VIP Hospitality, Grandstand"
                   value={categoryForm.name}
                   onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[#64748B] font-bold mb-1">Slug Identifier</label>
                   <input
                     type="text"
-                    placeholder="e.g. grandstand"
+                    placeholder="e.g. concert"
                     value={categoryForm.slug}
                     onChange={(e) => setCategoryForm({ ...categoryForm, slug: e.target.value })}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                   />
                 </div>
-
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Event Type Schema</label>
+                  <select
+                    value={categoryForm.eventType}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, eventType: e.target.value as EventTypeKind })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((k) => (
+                      <option key={k} value={k}>{EVENT_TYPE_LABELS[k]}</option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className="block text-[#64748B] font-bold mb-1">Badge Theme Color</label>
                   <input
@@ -3589,32 +6531,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 />
               </div>
 
-              {/* Editable Race Day Options for this Category */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="cat-home-visible"
+                  checked={categoryForm.visibleOnHomepage}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, visibleOnHomepage: e.target.checked })}
+                  className="rounded accent-[#123B67]"
+                />
+                <label htmlFor="cat-home-visible" className="font-bold text-[#0B1F3A] cursor-pointer">
+                  Visible in Homepage Category Filter
+                </label>
+              </div>
+
+              {/* Editable Session / Day Options */}
               <div className="p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
                     <label className="block text-[#0B1F3A] font-bold">
-                      Race Day Options for This Category ({categoryForm.raceDayOptions.length})
+                      Session / Day Options ({categoryForm.raceDayOptions.length})
                     </label>
                     <p className="text-[11px] text-[#64748B]">
-                      Edit, add, or remove Race Day Options shown when creating tickets in this category.
+                      Configure available session or pass duration options for this category.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setCategoryForm({
-                        ...categoryForm,
-                        raceDayOptions: [...raceDayOptions],
-                      })
-                    }
+                    onClick={() => setCategoryForm({ ...categoryForm, raceDayOptions: [...raceDayOptions] })}
                     className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
                   >
                     Reset List
                   </button>
                 </div>
 
-                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                   {categoryForm.raceDayOptions.map((opt, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <input
@@ -3629,7 +6579,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       />
                       <button
                         type="button"
-                        title="Remove option"
                         onClick={() => {
                           if (categoryForm.raceDayOptions.length <= 1) return;
                           setCategoryForm({
@@ -3648,23 +6597,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div className="flex gap-2 pt-1">
                   <input
                     type="text"
-                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Friday...)"
+                    placeholder="Add option (e.g. Single-Day Pass, Full Weekend, Evening Show)"
                     value={newCategoryRaceDayInput}
                     onChange={(e) => setNewCategoryRaceDayInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const val = newCategoryRaceDayInput.trim();
-                        if (!val) return;
-                        if (!categoryForm.raceDayOptions.includes(val)) {
-                          setCategoryForm({
-                            ...categoryForm,
-                            raceDayOptions: [...categoryForm.raceDayOptions, val],
-                          });
-                        }
-                        setNewCategoryRaceDayInput('');
-                      }
-                    }}
                     className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs"
                   />
                   <button
@@ -3725,7 +6660,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
             <form onSubmit={handleSaveCategory} className="space-y-3">
               <div>
-                <label className="block text-[#64748B] font-bold mb-1">Category Name</label>
+                <label className="block text-[#64748B] font-bold mb-1">Category Name *</label>
                 <input
                   type="text"
                   required
@@ -3733,6 +6668,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   onChange={(e) => setEditingCategory({ ...editingCategory, name: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Event Type Schema</label>
+                  <select
+                    value={editingCategory.eventType || 'motorsport'}
+                    onChange={(e) => setEditingCategory({ ...editingCategory, eventType: e.target.value as EventTypeKind })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    {(Object.keys(EVENT_TYPE_LABELS) as EventTypeKind[]).map((k) => (
+                      <option key={k} value={k}>{EVENT_TYPE_LABELS[k]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Badge Color Hex</label>
+                  <input
+                    type="text"
+                    value={editingCategory.badgeColor || '#0B1F3A'}
+                    onChange={(e) => setEditingCategory({ ...editingCategory, badgeColor: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-mono"
+                  />
+                </div>
               </div>
 
               <div>
@@ -3745,42 +6704,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 />
               </div>
 
-              <div>
-                <label className="block text-[#64748B] font-bold mb-1">Badge Color Hex</label>
+              <div className="flex items-center gap-2">
                 <input
-                  type="text"
-                  value={editingCategory.badgeColor || '#0B1F3A'}
-                  onChange={(e) => setEditingCategory({ ...editingCategory, badgeColor: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-mono"
+                  type="checkbox"
+                  id="edit-cat-home-visible"
+                  checked={editingCategory.visibleOnHomepage ?? true}
+                  onChange={(e) => setEditingCategory({ ...editingCategory, visibleOnHomepage: e.target.checked })}
+                  className="rounded accent-[#123B67]"
                 />
+                <label htmlFor="edit-cat-home-visible" className="font-bold text-[#0B1F3A] cursor-pointer">
+                  Visible in Homepage Category Filter
+                </label>
               </div>
 
-              {/* Editable Race Day Options for this Category */}
+              {/* Editable Session / Day Options */}
               <div className="p-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
                     <label className="block text-[#0B1F3A] font-bold">
-                      Race Day Options ({(editingCategory.raceDayOptions || raceDayOptions).length})
+                      Session / Day Options ({(editingCategory.raceDayOptions || raceDayOptions).length})
                     </label>
-                    <p className="text-[11px] text-[#64748B]">
-                      Edit, add, or remove Race Day Options available for tickets in this category.
-                    </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditingCategory({
-                        ...editingCategory,
-                        raceDayOptions: [...DEFAULT_RACE_DAY_OPTIONS],
-                      })
-                    }
+                    onClick={() => setEditingCategory({ ...editingCategory, raceDayOptions: [...DEFAULT_RACE_DAY_OPTIONS] })}
                     className="text-[10px] font-bold text-[#123B67] hover:underline cursor-pointer"
                   >
                     Reset Defaults
                   </button>
                 </div>
 
-                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                   {(editingCategory.raceDayOptions || raceDayOptions).map((opt, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <input
@@ -3795,7 +6749,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       />
                       <button
                         type="button"
-                        title="Remove option"
                         onClick={() => {
                           const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
                           if (currentList.length <= 1) return;
@@ -3815,24 +6768,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div className="flex gap-2 pt-1">
                   <input
                     type="text"
-                    placeholder="Add new Race Day Option (e.g. 3-Day Package, Sunday...)"
+                    placeholder="Add option..."
                     value={editCategoryRaceDayInput}
                     onChange={(e) => setEditCategoryRaceDayInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const val = editCategoryRaceDayInput.trim();
-                        if (!val) return;
-                        const currentList = [...(editingCategory.raceDayOptions || raceDayOptions)];
-                        if (!currentList.includes(val)) {
-                          setEditingCategory({
-                            ...editingCategory,
-                            raceDayOptions: [...currentList, val],
-                          });
-                        }
-                        setEditCategoryRaceDayInput('');
-                      }
-                    }}
                     className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs"
                   />
                   <button
@@ -3870,6 +6808,638 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer"
                 >
                   Save Category
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================
+          MODAL: ADD / EDIT HOMEPAGE HERO BANNER
+         ==================================================== */}
+      {(isAddingHeroBanner || editingHeroBanner) && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  {editingHeroBanner ? `Edit Hero Banner: ${editingHeroBanner.title}` : 'Create Homepage Hero Banner'}
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Independent homepage hero carousel slide — completely separate from event and ticket images
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setIsAddingHeroBanner(false);
+                  setEditingHeroBanner(null);
+                }}
+                className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={editingHeroBanner ? handleSaveHeroBanner : handleCreateHeroBanner}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Hero Headline Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Headline displayed on hero banner"
+                    value={editingHeroBanner ? editingHeroBanner.title : heroBannerForm.title}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, title: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, title: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Hero Subtitle / Badge</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Official Global Marketplace"
+                    value={editingHeroBanner ? editingHeroBanner.subtitle : heroBannerForm.subtitle}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, subtitle: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, subtitle: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[#64748B] font-bold mb-1">Promotional Description Text</label>
+                <textarea
+                  rows={2}
+                  placeholder="Supporting promotional copy on the hero slide..."
+                  value={editingHeroBanner ? editingHeroBanner.promotionalText : heroBannerForm.promotionalText}
+                  onChange={(e) =>
+                    editingHeroBanner
+                      ? setEditingHeroBanner({ ...editingHeroBanner, promotionalText: e.target.value })
+                      : setHeroBannerForm({ ...heroBannerForm, promotionalText: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">CTA Button Label</label>
+                  <input
+                    type="text"
+                    placeholder="Explore Tickets"
+                    value={editingHeroBanner ? editingHeroBanner.ctaLabel : heroBannerForm.ctaLabel}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, ctaLabel: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, ctaLabel: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">CTA Destination URL / Path</label>
+                  <input
+                    type="text"
+                    placeholder="/events or /events/your-slug"
+                    value={editingHeroBanner ? editingHeroBanner.ctaDestination : heroBannerForm.ctaDestination}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, ctaDestination: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, ctaDestination: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Link Associated Event (Optional)</label>
+                  <select
+                    value={(editingHeroBanner ? editingHeroBanner.associatedEventId : heroBannerForm.associatedEventId) || ''}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, associatedEventId: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, associatedEventId: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    <option value="">— No Linked Event —</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>{ev.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Independent Desktop Hero Image */}
+              <div className="space-y-1.5">
+                <label className="block text-[#0B1F3A] font-bold">
+                  Desktop Hero Banner Image * (Recommended: 1920 × 820 px · 16:9 Widescreen)
+                </label>
+                <div className="flex gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                    {uploadingField === 'hero_desktop' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>Upload Desktop Banner</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        void handleCloudinaryUpload(file, 'mastrotickets/hero_banners', 'hero_desktop', (url) => {
+                          if (editingHeroBanner) {
+                            setEditingHeroBanner((prev) => (prev ? { ...prev, desktopImage: url } : prev));
+                          } else {
+                            setHeroBannerForm((prev) => ({ ...prev, desktopImage: url }));
+                          }
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="https://res.cloudinary.com/... (Independent Desktop Hero Image)"
+                    value={editingHeroBanner ? editingHeroBanner.desktopImage : heroBannerForm.desktopImage}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, desktopImage: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, desktopImage: e.target.value })
+                    }
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Independent Mobile Hero Image */}
+              <div className="space-y-1.5">
+                <label className="block text-[#0B1F3A] font-bold">
+                  Mobile Hero Banner Image (Optional · Recommended: 1080 × 1350 px Portrait)
+                </label>
+                <div className="flex gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                    {uploadingField === 'hero_mobile' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>Upload Mobile Banner</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        void handleCloudinaryUpload(file, 'mastrotickets/hero_banners', 'hero_mobile', (url) => {
+                          if (editingHeroBanner) {
+                            setEditingHeroBanner((prev) => (prev ? { ...prev, mobileImage: url } : prev));
+                          } else {
+                            setHeroBannerForm((prev) => ({ ...prev, mobileImage: url }));
+                          }
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://res.cloudinary.com/... (Optional Mobile Hero Image)"
+                    value={(editingHeroBanner ? editingHeroBanner.mobileImage : heroBannerForm.mobileImage) || ''}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, mobileImage: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, mobileImage: e.target.value })
+                    }
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    value={editingHeroBanner ? editingHeroBanner.displayOrder : heroBannerForm.displayOrder}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, displayOrder: Number(e.target.value) })
+                        : setHeroBannerForm({ ...heroBannerForm, displayOrder: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Start Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={(editingHeroBanner ? editingHeroBanner.startDate : heroBannerForm.startDate) || ''}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, startDate: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, startDate: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">End Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={(editingHeroBanner ? editingHeroBanner.endDate : heroBannerForm.endDate) || ''}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, endDate: e.target.value })
+                        : setHeroBannerForm({ ...heroBannerForm, endDate: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-2 pt-4">
+                  <input
+                    type="checkbox"
+                    id="hero-enabled-toggle"
+                    checked={editingHeroBanner ? editingHeroBanner.enabled : heroBannerForm.enabled}
+                    onChange={(e) =>
+                      editingHeroBanner
+                        ? setEditingHeroBanner({ ...editingHeroBanner, enabled: e.target.checked })
+                        : setHeroBannerForm({ ...heroBannerForm, enabled: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded accent-[#123B67]"
+                  />
+                  <label htmlFor="hero-enabled-toggle" className="font-bold text-[#0B1F3A] cursor-pointer">
+                    Enabled on Homepage
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingHeroBanner(false);
+                    setEditingHeroBanner(null);
+                  }}
+                  className="px-4 py-2 border border-[#E2E8F0] rounded-lg font-bold text-[#64748B] hover:bg-[#F5F7FA] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  {editingHeroBanner ? 'Save Hero Banner' : 'Create Hero Banner'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================
+          MODAL: ADD / EDIT TICKET PACKAGE
+         ==================================================== */}
+      {(isAddingPackage || editingPackage) && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-2xl w-full p-6 text-xs text-[#111827] shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
+              <div>
+                <h3 className="font-sports font-black text-lg text-[#0B1F3A] uppercase">
+                  {editingPackage ? `Edit Package: ${editingPackage.name}` : 'Create Configurable Ticket Package'}
+                </h3>
+                <p className="text-[11px] text-[#64748B]">
+                  Configure reusable or event-specific packages (Standard, General Admission, VIP, Gold, Platinum, Hospitality, or Custom)
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setIsAddingPackage(false);
+                  setEditingPackage(null);
+                }}
+                className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={editingPackage ? handleSavePackage : handleCreatePackage}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Package Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Platinum VIP Hospitality"
+                    value={editingPackage ? editingPackage.name : packageForm.name}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, name: e.target.value })
+                        : setPackageForm({ ...packageForm, name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Package Tier Label</label>
+                  <input
+                    type="text"
+                    placeholder="Standard, General Admission, VIP, Gold, Platinum, Hospitality..."
+                    value={editingPackage ? editingPackage.tier : packageForm.tier}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, tier: e.target.value })
+                        : setPackageForm({ ...packageForm, tier: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Associated Event</label>
+                  <select
+                    value={(editingPackage ? editingPackage.eventId : packageForm.eventId) || ''}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, eventId: e.target.value })
+                        : setPackageForm({ ...packageForm, eventId: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    <option value="">All Events (Global Package)</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>{ev.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Package Price ($)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingPackage ? editingPackage.price : packageForm.price}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, price: Number(e.target.value) })
+                        : setPackageForm({ ...packageForm, price: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Available Allocation</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingPackage ? editingPackage.availableQuantity : packageForm.availableQuantity}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, availableQuantity: Number(e.target.value) })
+                        : setPackageForm({ ...packageForm, availableQuantity: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    value={editingPackage ? editingPackage.displayOrder : packageForm.displayOrder}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, displayOrder: Number(e.target.value) })
+                        : setPackageForm({ ...packageForm, displayOrder: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                  <select
+                    value={editingPackage ? editingPackage.status : packageForm.status}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, status: e.target.value as any })
+                        : setPackageForm({ ...packageForm, status: e.target.value as any })
+                    }
+                    className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Independent Package Image */}
+              <div className="space-y-1.5">
+                <label className="block text-[#0B1F3A] font-bold">
+                  Independent Package Image (800 × 500 px)
+                </label>
+                <div className="flex gap-2">
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg font-bold cursor-pointer shrink-0">
+                    {uploadingField === 'pkg_image' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>Upload Package Image</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        void handleCloudinaryUpload(file, 'mastrotickets/tickets', 'pkg_image', (url) => {
+                          if (editingPackage) {
+                            setEditingPackage((prev) => (prev ? { ...prev, imageUrl: url } : prev));
+                          } else {
+                            setPackageForm((prev) => ({ ...prev, imageUrl: url }));
+                          }
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Independent Package Image URL"
+                    value={(editingPackage ? editingPackage.imageUrl : packageForm.imageUrl) || ''}
+                    onChange={(e) =>
+                      editingPackage
+                        ? setEditingPackage({ ...editingPackage, imageUrl: e.target.value })
+                        : setPackageForm({ ...packageForm, imageUrl: e.target.value })
+                    }
+                    className="flex-1 px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[#64748B] font-bold mb-1">Package Description</label>
+                <textarea
+                  rows={2}
+                  value={editingPackage ? editingPackage.description : packageForm.description}
+                  onChange={(e) =>
+                    editingPackage
+                      ? setEditingPackage({ ...editingPackage, description: e.target.value })
+                      : setPackageForm({ ...packageForm, description: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs"
+                />
+              </div>
+
+              {/* Editable Package Features & Benefits */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg space-y-2">
+                  <label className="block text-[#0B1F3A] font-bold">Package Features</label>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {(editingPackage ? editingPackage.features : packageForm.features).map((f, idx) => (
+                      <div key={idx} className="flex items-center justify-between bg-white px-2 py-1 rounded border border-[#E2E8F0]">
+                        <span>{f}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingPackage) {
+                              setEditingPackage({
+                                ...editingPackage,
+                                features: editingPackage.features.filter((_, i) => i !== idx),
+                              });
+                            } else {
+                              setPackageForm({
+                                ...packageForm,
+                                features: packageForm.features.filter((_, i) => i !== idx),
+                              });
+                            }
+                          }}
+                          className="text-red-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Add feature..."
+                      value={editingPackage ? editPkgFeatureInput : newPkgFeatureInput}
+                      onChange={(e) =>
+                        editingPackage ? setEditPkgFeatureInput(e.target.value) : setNewPkgFeatureInput(e.target.value)
+                      }
+                      className="flex-1 px-2 py-1 bg-white border border-[#E2E8F0] rounded text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingPackage && editPkgFeatureInput.trim()) {
+                          setEditingPackage({
+                            ...editingPackage,
+                            features: [...editingPackage.features, editPkgFeatureInput.trim()],
+                          });
+                          setEditPkgFeatureInput('');
+                        } else if (!editingPackage && newPkgFeatureInput.trim()) {
+                          setPackageForm({
+                            ...packageForm,
+                            features: [...packageForm.features, newPkgFeatureInput.trim()],
+                          });
+                          setNewPkgFeatureInput('');
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-[#0B1F3A] text-white rounded font-bold text-xs cursor-pointer"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg space-y-2">
+                  <label className="block text-[#0B1F3A] font-bold">Package Benefits</label>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {(editingPackage ? editingPackage.benefits : packageForm.benefits).map((b, idx) => (
+                      <div key={idx} className="flex items-center justify-between bg-white px-2 py-1 rounded border border-[#E2E8F0]">
+                        <span>{b}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingPackage) {
+                              setEditingPackage({
+                                ...editingPackage,
+                                benefits: editingPackage.benefits.filter((_, i) => i !== idx),
+                              });
+                            } else {
+                              setPackageForm({
+                                ...packageForm,
+                                benefits: packageForm.benefits.filter((_, i) => i !== idx),
+                              });
+                            }
+                          }}
+                          className="text-red-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Add benefit..."
+                      value={editingPackage ? editPkgBenefitInput : newPkgBenefitInput}
+                      onChange={(e) =>
+                        editingPackage ? setEditPkgBenefitInput(e.target.value) : setNewPkgBenefitInput(e.target.value)
+                      }
+                      className="flex-1 px-2 py-1 bg-white border border-[#E2E8F0] rounded text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingPackage && editPkgBenefitInput.trim()) {
+                          setEditingPackage({
+                            ...editingPackage,
+                            benefits: [...editingPackage.benefits, editPkgBenefitInput.trim()],
+                          });
+                          setEditPkgBenefitInput('');
+                        } else if (!editingPackage && newPkgBenefitInput.trim()) {
+                          setPackageForm({
+                            ...packageForm,
+                            benefits: [...packageForm.benefits, newPkgBenefitInput.trim()],
+                          });
+                          setNewPkgBenefitInput('');
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-[#123B67] text-white rounded font-bold text-xs cursor-pointer"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingPackage(false);
+                    setEditingPackage(null);
+                  }}
+                  className="px-4 py-2 border border-[#E2E8F0] rounded-lg font-bold text-[#64748B] hover:bg-[#F5F7FA] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  {editingPackage ? 'Save Package' : 'Create Package'}
                 </button>
               </div>
             </form>
@@ -4188,10 +7758,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
           <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-xl w-full p-6 text-xs text-[#111827] shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] mb-4">
               <div>
+                <span className="inline-block px-2 py-0.5 bg-[#0B1F3A] text-white text-[10px] font-bold uppercase rounded mb-1">
+                  {selectedEventDetails.categoryName || EVENT_TYPE_LABELS[selectedEventDetails.eventType || 'motorsport']}
+                </span>
                 <h3 className="font-sports font-black text-xl text-[#0B1F3A] uppercase">
                   {selectedEventDetails.name}
                 </h3>
-                <span className="text-xs text-[#64748B]">{selectedEventDetails.circuit} · {selectedEventDetails.dates}</span>
+                <span className="text-xs text-[#64748B]">
+                  {selectedEventDetails.venueName || selectedEventDetails.circuit} · {selectedEventDetails.city || selectedEventDetails.location}, {selectedEventDetails.country} · {selectedEventDetails.dates}
+                </span>
               </div>
               <button onClick={() => setSelectedEventDetails(null)} className="text-[#64748B] hover:text-[#0B1F3A] cursor-pointer">
                 <X className="w-5 h-5" />
@@ -4199,26 +7774,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
             </div>
 
             <div className="space-y-3">
-              <div className="h-44 rounded-xl overflow-hidden relative border border-[#E2E8F0]">
-                <img
-                  src={selectedEventDetails.banner}
-                  alt={selectedEventDetails.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              {(selectedEventDetails.detailBannerImage || selectedEventDetails.banner) && (
+                <div className="h-44 rounded-xl overflow-hidden relative border border-[#E2E8F0]">
+                  <img
+                    src={selectedEventDetails.detailBannerImage || selectedEventDetails.banner}
+                    alt={selectedEventDetails.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
 
-              <div className="grid grid-cols-3 gap-3 p-3 bg-[#F5F7FA] rounded-xl border border-[#E2E8F0] text-center font-mono">
+              <div className="grid grid-cols-3 gap-2 p-3 bg-[#F5F7FA] rounded-xl border border-[#E2E8F0] text-center">
                 <div>
-                  <span className="text-[10px] text-[#64748B] uppercase block">Round</span>
-                  <span className="font-bold text-[#0B1F3A] text-sm">R{selectedEventDetails.round}</span>
+                  <span className="text-[10px] text-[#64748B] uppercase block">Status</span>
+                  <span className="font-bold text-[#0B1F3A] uppercase text-xs">{selectedEventDetails.status}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[#64748B] uppercase block">Laps</span>
-                  <span className="font-bold text-[#0B1F3A] text-sm">{selectedEventDetails.numberOfLaps}</span>
+                  <span className="text-[10px] text-[#64748B] uppercase block">Starting Price</span>
+                  <span className="font-bold text-[#15803D] font-mono text-xs">{formatPrice(selectedEventDetails.startingPrice)}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[#64748B] uppercase block">Lap Record</span>
-                  <span className="font-bold text-[#123B67] text-xs">{selectedEventDetails.lapRecord.time}</span>
+                  <span className="text-[10px] text-[#64748B] uppercase block">Organizer</span>
+                  <span className="font-bold text-[#123B67] text-xs truncate block">{selectedEventDetails.organizer || 'Official Promoter'}</span>
                 </div>
               </div>
 
@@ -4229,12 +7806,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               {selectedEventDetails.circuitMapSvg && (
                 <div className="p-3 bg-[#F5F7FA] rounded-xl border border-[#E2E8F0] space-y-2">
                   <span className="text-[10px] font-bold text-[#0B1F3A] uppercase tracking-wider block">
-                    Venue / Circuit Map
+                    Venue / Seating Layout Map
                   </span>
                   <div className="bg-white border border-[#E2E8F0] rounded-lg p-2 max-h-56 overflow-hidden flex items-center justify-center">
                     <img
                       src={selectedEventDetails.circuitMapSvg}
-                      alt={`${selectedEventDetails.circuit} Venue / Circuit Map`}
+                      alt={`${selectedEventDetails.venueName || selectedEventDetails.circuit} Venue Map`}
                       className="max-h-52 w-auto object-contain"
                     />
                   </div>

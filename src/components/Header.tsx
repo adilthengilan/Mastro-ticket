@@ -28,20 +28,20 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, navigate, onOpenSea
   const cartItemCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
   const navLinks = [
-    { label: 'Events', path: '/races' },
-    { label: 'Abu Dhabi GP', path: '/races/abu-dhabi-grand-prix-2026' },
-    { label: 'After-Race Concerts', path: '/#concerts' },
-    { label: 'Premium Experiences', path: '/#premium' },
+    { label: 'All Events', path: '/events' },
+    { label: 'Formula 1 & Motorsports', path: '/events?type=motorsport' },
+    { label: 'Concerts & Festivals', path: '/events?type=concert' },
+    { label: 'Sports Events', path: '/events?type=sports' },
     { label: 'Verify Pass', path: '/ticket-enquiry' }
   ];
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      navigate(`/races?search=${encodeURIComponent(searchQuery.trim())}`);
+      navigate(`/events?search=${encodeURIComponent(searchQuery.trim())}`);
       setSearchQuery('');
     } else {
-      navigate('/races');
+      navigate('/events');
     }
   };
 
