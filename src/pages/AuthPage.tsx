@@ -166,11 +166,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             </div>
 
             <h1 className="font-sports font-black text-3xl uppercase tracking-tight leading-tight">
-              Trusted F1 & Live Event Ticket Platform
+              Official Live Event & Hospitality Ticketing
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-300 mt-3 leading-relaxed font-sans">
-              MastroTickets is a Hungary-based ticket seller platform for the Formula 1 Abu Dhabi Grand Prix at Yas Marina Circuit, shaded grandstands, VIP hospitality, and Yasalam After-Race Concerts. Book securely anytime — as a guest or with your account — and manage every verified pass in one place.
+              MastroTickets is a Hungary-based ticket platform for motorsports, concerts, music festivals, international sports events, and VIP hospitality packages. Book securely anytime — as a guest or with your account — and manage every verified pass in one place.
             </p>
 
             <div className="mt-6 space-y-3.5 text-xs text-slate-200 border-t border-white/10 pt-5">

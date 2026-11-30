@@ -72,7 +72,7 @@ export const TicketVerificationPage: React.FC<TicketVerificationPageProps> = ({
           </div>
           
           <h1 className="font-sports font-black text-3xl sm:text-4xl text-[#0B1F3A] uppercase tracking-tight">
-            Formula 1 Ticket Authenticity Check
+            Official Ticket Authenticity Check
           </h1>
           <p className="text-sm text-[#64748B] max-w-xl mx-auto mt-2 font-sans">
             Verify the validity, status, and seat allocation of official Mastrotickets e-tickets. 
@@ -89,7 +89,7 @@ export const TicketVerificationPage: React.FC<TicketVerificationPageProps> = ({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Enter 16-character ticket reference (e.g. MST-ABU26-XXXXXXXX)"
+                placeholder="Enter 16-character ticket reference (e.g. MST-EVT26-XXXXXXXX)"
                 className="w-full pl-12 pr-4 py-3.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl text-sm font-mono font-medium text-[#111827] focus:outline-none focus:border-[#123B67] focus:ring-2 focus:ring-[#123B67]/20 transition-all uppercase placeholder:normal-case placeholder:font-sans"
               />
             </div>

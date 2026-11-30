@@ -14,89 +14,9 @@ interface ScrollingTrustBannerProps {
   navigate?: (path: string) => void;
 }
 
-const TOP_ITEMS: BannerItem[] = [
-  {
-    id: 'trusted-reseller',
-    label: 'Trusted Ticket Reseller',
-    icon: 'shield',
-    path: '/ticket-enquiry'
-  },
-  {
-    id: 'authentic-passes',
-    label: '100% Verified F1 & Concert Passes',
-    icon: 'check',
-    path: '/ticket-enquiry'
-  },
-  {
-    id: 'guest-checkout',
-    label: 'Instant Guest Checkout — No Account Required',
-    icon: 'ticket',
-    path: '/races'
-  },
-  {
-    id: 'five-star',
-    label: 'Five-Star Customer Experience',
-    icon: 'star',
-    path: '/#reviews'
-  },
-  {
-    id: 'abu-dhabi-gp-2026',
-    label: 'Abu Dhabi Grand Prix 2026 · Yas Marina Circuit — Shaded Grandstands Available',
-    icon: 'ticket',
-    path: '/races/abu-dhabi-grand-prix-2026'
-  },
-  {
-    id: 'stripe-usd',
-    label: 'Secure Encrypted Stripe Payments in USD',
-    icon: 'lock',
-    path: '/races'
-  },
-  {
-    id: 'yasalam-concerts',
-    label: 'Yasalam After-Race Concerts · Etihad Park, Yas Island Passes & Golden Circle',
-    icon: 'music',
-    path: '/#concerts'
-  }
-];
+const TOP_ITEMS: BannerItem[] = [];
 
-const SHOWCASE_ITEMS: BannerItem[] = [
-  {
-    id: 'sc-trusted',
-    label: 'TRUSTED RESELLER',
-    icon: 'shield',
-    path: '/ticket-enquiry'
-  },
-  {
-    id: 'sc-f1',
-    label: 'ABU DHABI GRAND PRIX 2026 · YAS MARINA CIRCUIT',
-    icon: 'ticket',
-    path: '/races/abu-dhabi-grand-prix-2026'
-  },
-  {
-    id: 'sc-reviews',
-    label: 'TRUSTPILOT & GOOGLE VERIFIED REVIEWS',
-    icon: 'star',
-    path: '/#reviews'
-  },
-  {
-    id: 'sc-guest',
-    label: 'FAST & SECURE GUEST CHECKOUT',
-    icon: 'lock',
-    path: '/races'
-  },
-  {
-    id: 'sc-concerts',
-    label: 'YASALAM AFTER-RACE CONCERTS · GRANDSTANDS & HOSPITALITY',
-    icon: 'music',
-    path: '/#concerts'
-  },
-  {
-    id: 'sc-verify',
-    label: 'OFFICIAL BARCODED E-TICKET AUTHENTICITY',
-    icon: 'check',
-    path: '/ticket-enquiry'
-  }
-];
+const SHOWCASE_ITEMS: BannerItem[] = [];
 
 const renderIcon = (icon: BannerItem['icon'], sizeClass: string) => {
   switch (icon) {

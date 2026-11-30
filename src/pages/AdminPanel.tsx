@@ -2485,10 +2485,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {heroBanners
-                  .slice()
-                  .sort((a, b) => a.displayOrder - b.displayOrder)
+              {heroBanners.length === 0 ? (
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center shadow-2xs">
+                  <Sparkles className="w-8 h-8 text-[#123B67] mx-auto mb-2.5" />
+                  <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase">
+                    No Homepage Hero Banners Added Yet
+                  </h3>
+                  <p className="text-xs text-[#64748B] mt-1 max-w-md mx-auto">
+                    Add your hero image (desktop & optional mobile) and hero content (headline title, subtitle badge, promotional description, and CTA button) here to display on the storefront homepage.
+                  </p>
+                  <button
+                    onClick={() => {
+                      setHeroBannerForm({
+                        ...createEmptyHeroBannerForm(),
+                        displayOrder: 1,
+                      });
+                      setIsAddingHeroBanner(true);
+                    }}
+                    className="mt-4 px-5 py-2.5 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add First Hero Banner</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {heroBanners
+                    .slice()
+                    .sort((a, b) => a.displayOrder - b.displayOrder)
                   .map((banner) => {
                     const linkedEvent = events.find((e) => e.id === banner.associatedEventId);
                     return (
@@ -2577,7 +2601,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       </div>
                     );
                   })}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -3346,13 +3371,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
                 <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-2xs">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-sm text-[#0B1F3A]">Corporate HQ &amp; Abu Dhabi Event Operations</span>
+                    <span className="font-bold text-sm text-[#0B1F3A]">Corporate HQ &amp; Multi-Event Operations</span>
                     <span className="px-2 py-0.5 rounded bg-[#15803D]/10 text-[#15803D] text-[10px] font-bold uppercase">
                       Active
                     </span>
                   </div>
                   <p className="text-xs text-[#64748B]">
-                    Headquartered in Budapest, Hungary · Ticketing &amp; Yasalam After-Race Concerts for Yas Marina Circuit, Abu Dhabi (USD $ Checkout).
+                    Headquartered in Budapest, Hungary · Global Live Event Ticketing &amp; Hospitality Operations (USD $ Checkout).
                   </p>
                 </div>
               </div>
@@ -7507,7 +7532,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <input
                   type="text"
                   required
-                  placeholder="Important Notice: Abu Dhabi Grand Prix 2026 & Yasalam After-Race Concerts Schedule"
+                  placeholder="Important Notice: Event Schedule & Entry Information"
                   value={emailForm.subject}
                   onChange={(e) => setEmailForm({ ...emailForm, subject: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs font-semibold"
@@ -7519,7 +7544,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <textarea
                   rows={5}
                   required
-                  placeholder="Dear valued attendee, your official Yas Marina Circuit Abu Dhabi Grand Prix & Yasalam After-Race Concert pass is confirmed..."
+                  placeholder="Dear valued attendee, your official event admission pass is confirmed..."
                   value={emailForm.bodyText}
                   onChange={(e) => setEmailForm({ ...emailForm, bodyText: e.target.value })}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs leading-relaxed"

@@ -12,143 +12,9 @@ export interface CustomerReviewItem {
   comment: string;
 }
 
-export const GOOGLE_REVIEWS_LIST: CustomerReviewItem[] = [
-  {
-    id: 'gr-1',
-    platform: 'google',
-    author: 'Marcus Lindqvist',
-    location: 'Stockholm, Sweden',
-    ticketPass: 'Main Grandstand Covered · 3-Day Weekend',
-    rating: 5,
-    dateLabel: '2 days ago',
-    comment:
-      'Booked 4 Main Grandstand passes for the Abu Dhabi Grand Prix at Yas Marina Circuit. Instant e-ticket barcode confirmation and seats right opposite the pit lane and starting grid!'
-  },
-  {
-    id: 'gr-2',
-    platform: 'google',
-    author: 'Elena Rostova',
-    location: 'Vienna, Austria',
-    ticketPass: 'North Grandstand Hairpin · Full Weekend Pass',
-    rating: 5,
-    dateLabel: '5 days ago',
-    comment:
-      'Smooth USD checkout via Stripe and zero hidden fees. The 2D barcode verified immediately on the Ticket Enquiry portal. Best Formula 1 ticket experience for Abu Dhabi.'
-  },
-  {
-    id: 'gr-3',
-    platform: 'google',
-    author: 'Daniel Carter',
-    location: 'London, United Kingdom',
-    ticketPass: 'Yas Marina VIP Paddock Hospitality · 3-Day',
-    rating: 5,
-    dateLabel: '1 week ago',
-    comment:
-      'Concierge support helped us secure consecutive seats in West Grandstand for our corporate group heading to Yas Island. Official VAT invoice and printable passes arrived right away.'
-  },
-  {
-    id: 'gr-4',
-    platform: 'google',
-    author: 'Sophie Van Der Berg',
-    location: 'Amsterdam, Netherlands',
-    ticketPass: 'Marina Grandstand · Sat & Sun Pass',
-    rating: 5,
-    dateLabel: '1 week ago',
-    comment:
-      'Fast guest checkout without needing to jump through hoops. We verified our ticket codes online in seconds. Cannot wait for race weekend and the after-race concerts at Yas Marina!'
-  },
-  {
-    id: 'gr-5',
-    platform: 'google',
-    author: 'Lukas Novak',
-    location: 'Prague, Czechia',
-    ticketPass: 'South Grandstand + Yasalam After-Race Concert',
-    rating: 5,
-    dateLabel: '2 weeks ago',
-    comment:
-      'Clear sector views, transparent pricing, and immediate digital delivery. We added the Yasalam After-Race Concert Golden Circle passes at Etihad Park in the same order effortlessly.'
-  },
-  {
-    id: 'gr-6',
-    platform: 'google',
-    author: 'Matteo Conti',
-    location: 'Milan, Italy',
-    ticketPass: 'Yas Suite Hospitality · Sunday Race Day',
-    rating: 5,
-    dateLabel: '3 weeks ago',
-    comment:
-      'Trusted ticket reseller with responsive live assistance. Every pass came with an individual scannable barcode and downloadable PDF for our trip to the Abu Dhabi Grand Prix.'
-  }
-];
+export const GOOGLE_REVIEWS_LIST: CustomerReviewItem[] = [];
 
-export const TRUSTPILOT_REVIEWS_LIST: CustomerReviewItem[] = [
-  {
-    id: 'tp-1',
-    platform: 'trustpilot',
-    author: 'Oliver Bennett',
-    location: 'Manchester, UK',
-    ticketPass: 'West Grandstand Covered · 3-Day Weekend',
-    rating: 5,
-    dateLabel: 'Verified Order · 1 day ago',
-    comment:
-      '5 stars across the board! Ordered Abu Dhabi GP shaded grandstand seats and received our verified barcoded e-tickets with Etihad Park concert entry immediately after payment.'
-  },
-  {
-    id: 'tp-2',
-    platform: 'trustpilot',
-    author: 'Hannah Schneider',
-    location: 'Munich, Germany',
-    ticketPass: 'North Straight Grandstand · 3-Day Pass',
-    rating: 5,
-    dateLabel: 'Verified Order · 3 days ago',
-    comment:
-      'Really impressed by how transparent MastroTickets is. Exact Yas Marina grandstand sector was listed clearly and customer support answered our Yas Island transfer questions in minutes.'
-  },
-  {
-    id: 'tp-3',
-    platform: 'trustpilot',
-    author: 'Balázs Kovács',
-    location: 'Budapest, Hungary',
-    ticketPass: 'Marina Grandstand · Sunday Race + Concert',
-    rating: 5,
-    dateLabel: 'Verified Order · 6 days ago',
-    comment:
-      'Reliable Hungary-based platform for Abu Dhabi Grand Prix tickets. Checked my ticket authenticity code on the verification page and everything matched 100%. Highly recommended.'
-  },
-  {
-    id: 'tp-4',
-    platform: 'trustpilot',
-    author: 'Claire Dubois',
-    location: 'Lyon, France',
-    ticketPass: 'South Club Grandstand · 3-Day Weekend',
-    rating: 5,
-    dateLabel: 'Verified Order · 1 week ago',
-    comment:
-      'Booked for my husband’s 40th birthday trip to the Abu Dhabi Grand Prix. Printable PDF passes look super clean and the seat guarantee kept our group together.'
-  },
-  {
-    id: 'tp-5',
-    platform: 'trustpilot',
-    author: 'Liam O’Connor',
-    location: 'Dublin, Ireland',
-    ticketPass: 'Abu Dhabi Hill + Yasalam After-Race Concerts',
-    rating: 5,
-    dateLabel: 'Verified Order · 2 weeks ago',
-    comment:
-      'Quick 10-minute checkout lock held our tickets while we confirmed flights to Abu Dhabi. Instant order confirmation and genuine barcoded passes for both the race and concerts.'
-  },
-  {
-    id: 'tp-6',
-    platform: 'trustpilot',
-    author: 'Katarina Horvat',
-    location: 'Zagreb, Croatia',
-    ticketPass: 'Main Grandstand Lounge · 3-Day',
-    rating: 5,
-    dateLabel: 'Verified Order · 2 weeks ago',
-    comment:
-      'First-class service from start to finish. No surprise booking charges at checkout and instant access to our Abu Dhabi GP e-tickets in the My Orders dashboard.'
-  }
-];
+export const TRUSTPILOT_REVIEWS_LIST: CustomerReviewItem[] = [];
 
 const GoogleLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
@@ -216,6 +82,10 @@ interface CustomerReviewsMarqueeProps {
 export const CustomerReviewsMarquee: React.FC<CustomerReviewsMarqueeProps> = ({
   variant = 'section'
 }) => {
+  if (GOOGLE_REVIEWS_LIST.length === 0 && TRUSTPILOT_REVIEWS_LIST.length === 0) {
+    return null;
+  }
+
   const isHero = variant === 'hero';
 
   const renderReviewGroup = (

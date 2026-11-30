@@ -2,8 +2,6 @@ import React, { useMemo } from 'react';
 import { useStore } from '../services/store';
 import { GrandPrixCard } from '../components/GrandPrixCard';
 import { Hero } from '../components/Hero';
-import { ScrollingTrustBanner } from '../components/ScrollingTrustBanner';
-import { CustomerReviewsMarquee } from '../components/CustomerReviewsMarquee';
 import { EVENT_TYPE_LABELS, EventTypeKind } from '../types';
 import {
   ShieldCheck,
@@ -11,7 +9,6 @@ import {
   Calendar,
   Ticket,
   ArrowRight,
-  Smartphone,
 } from 'lucide-react';
 
 interface HomePageProps {
@@ -104,14 +101,11 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
 
   return (
     <div className="bg-[#FFFFFF] min-h-screen text-[#111827]">
-      {/* 1. Independent Hero Banner Carousel */}
+      {/* 1. Independent Hero Banner Carousel (Managed from Admin Panel) */}
       <Hero
         navigate={navigate}
         onSearch={(query) => navigate(`/events?q=${encodeURIComponent(query)}`)}
       />
-
-      {/* Trusted Marketplace Showcase Strip */}
-      <ScrollingTrustBanner variant="showcase" navigate={navigate} />
 
       {/* Main Content Canvas */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12 sm:space-y-16">
@@ -381,37 +375,6 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
             </div>
           </section>
         )}
-
-        {/* SECTION 8: PROMOTIONAL BANNER */}
-        <section className="bg-[#0B1F3A] rounded-xl overflow-hidden shadow-sm p-6 sm:p-8 text-white relative">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative z-10">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-[#163A63] border border-[#1D5288] flex items-center justify-center shrink-0 text-white shadow-xs">
-                <Smartphone className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="font-sports font-black text-2xl sm:text-3xl tracking-wide uppercase leading-tight">
-                  YOUR NEXT LIVE EXPERIENCE STARTS HERE
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl font-sans">
-                  Discover official Formula 1 & motorsport weekends, stadium concerts, music festivals, international sports fixtures, and VIP hospitality packages with verified digital delivery.
-                </p>
-              </div>
-            </div>
-
-            <div className="shrink-0 flex items-center gap-3 w-full md:w-auto">
-              <button
-                onClick={() => navigate('/events')}
-                className="w-full md:w-auto px-6 py-2.5 bg-white hover:bg-slate-100 text-[#0B1F3A] text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer shadow-xs text-center"
-              >
-                EXPLORE TICKETS
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* CUSTOMER REVIEWS */}
-        <CustomerReviewsMarquee variant="section" />
 
         {/* PLATFORM BENEFITS */}
         <section id="premium" className="pt-8 border-t border-[#E2E8F0]">

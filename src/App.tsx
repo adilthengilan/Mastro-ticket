@@ -3,7 +3,6 @@ import { StoreProvider } from './services/store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
-import { YasConciergeWidget } from './components/YasConciergeWidget';
 import { LivePurchaseToast } from './components/LivePurchaseToast';
 import { HomePage } from './pages/HomePage';
 import { RacesPage } from './pages/RacesPage';
@@ -227,11 +226,6 @@ export default function App() {
 
           {/* Live Purchase Notifications (Bottom-left, strictly anonymized completed purchases) */}
           {!isAdminRoute && !isPrintRoute && <LivePurchaseToast />}
-
-          {/* Floating Yas Concierge Widget */}
-          {!isAdminRoute && !isPrintRoute && (
-            <YasConciergeWidget navigate={navigate} />
-          )}
 
           {/* Site Footer */}
           {!isAdminRoute && !isPrintRoute && (

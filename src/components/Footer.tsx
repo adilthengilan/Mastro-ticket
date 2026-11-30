@@ -1,11 +1,32 @@
-import React from 'react';
-import { Shield, Mail, Phone, MapPin, ArrowUp } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Mail, Phone, MapPin, ArrowUp } from 'lucide-react';
+import { useStore } from '../services/store';
+import { EVENT_TYPE_LABELS, EventTypeKind } from '../types';
 
 interface FooterProps {
   navigate: (path: string) => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({ navigate }) => {
+  const { events } = useStore();
+
+  const publishedEvents = useMemo(
+    () =>
+      events
+        .filter((e) => e.status === 'published')
+        .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999))
+        .slice(0, 6),
+    [events]
+  );
+
+  const categoryLinks: Array<{ type: EventTypeKind; label: string }> = [
+    { type: 'motorsport', label: EVENT_TYPE_LABELS.motorsport },
+    { type: 'concert', label: EVENT_TYPE_LABELS.concert },
+    { type: 'festival', label: EVENT_TYPE_LABELS.festival },
+    { type: 'sports', label: EVENT_TYPE_LABELS.sports },
+    { type: 'entertainment', label: EVENT_TYPE_LABELS.entertainment },
+  ];
+
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -32,7 +53,7 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             </button>
             
             <p className="text-xs text-[#94A3B8] leading-relaxed max-w-sm">
-              Official ticketing and motorsport hospitality specialist headquartered in Budapest, Hungary for the Formula 1 Abu Dhabi Grand Prix at Yas Marina Circuit, Yasalam After-Race Concerts, and VIP paddock access.
+              Official ticketing and live event hospitality platform headquartered in Budapest, Hungary for motorsports, concerts, music festivals, sports championships, and VIP hospitality packages.
             </p>
 
             <div className="pt-1 text-xs text-[#94A3B8] space-y-2">
@@ -51,76 +72,60 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             </div>
           </div>
 
-          {/* Explore Grand Prix Events */}
+          {/* Dynamic Published Events */}
           <div>
             <h4 className="font-bold text-white text-xs uppercase tracking-wider mb-3.5">
-              Explore Grand Prix
+              Explore Events
             </h4>
             <ul className="space-y-2 text-xs">
+              {publishedEvents.length > 0 ? (
+                publishedEvents.map((ev) => (
+                  <li key={ev.id}>
+                    <button
+                      onClick={() => navigate(`/events/${ev.slug}`)}
+                      className="hover:text-white transition-colors cursor-pointer text-left"
+                    >
+                      {ev.name}
+                    </button>
+                  </li>
+                ))
+              ) : (
+                <li>
+                  <button
+                    onClick={() => navigate('/events')}
+                    className="hover:text-white transition-colors cursor-pointer text-left"
+                  >
+                    Browse Event Directory
+                  </button>
+                </li>
+              )}
               <li>
-                <button onClick={() => navigate('/races/abu-dhabi-grand-prix-2026')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Abu Dhabi Grand Prix (Yas Marina)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/races')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Bahrain Grand Prix (Sakhir)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/races')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Saudi Arabian Grand Prix (Jeddah)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/races')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Monaco Grand Prix (Monte Carlo)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/races')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  British Grand Prix (Silverstone)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/races')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Full 24-Race Calendar
+                <button
+                  onClick={() => navigate('/events')}
+                  className="hover:text-white transition-colors cursor-pointer text-left font-semibold text-sky-300"
+                >
+                  All Published Events →
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Concerts & Hospitality */}
+          {/* Event Categories */}
           <div>
             <h4 className="font-bold text-white text-xs uppercase tracking-wider mb-3.5">
-              Concerts & Hospitality
+              Categories
             </h4>
             <ul className="space-y-2 text-xs">
-              <li>
-                <button onClick={() => navigate('/#concerts')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Yasalam After-Race Concerts
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/#concerts')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Golden Circle VIP Upgrades
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/#premium')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Formula 1 Paddock Club™
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/#premium')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Yas Marina VIP Hospitality
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigate('/help')} className="hover:text-white transition-colors cursor-pointer text-left">
-                  Yas Island Circuit Transfers
-                </button>
-              </li>
+              {categoryLinks.map((cat) => (
+                <li key={cat.type}>
+                  <button
+                    onClick={() => navigate(`/events?type=${cat.type}`)}
+                    className="hover:text-white transition-colors cursor-pointer text-left"
+                  >
+                    {cat.label}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -160,20 +165,19 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
                   Guest Invoices & Portal
                 </button>
               </li>
-
             </ul>
           </div>
 
         </div>
 
-        {/* Bottom Bar & Trademark Notice */}
+        {/* Bottom Bar & Notice */}
         <div className="pt-8 border-t border-[#163A63] flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#94A3B8]">
           <p>
-            © {new Date().getFullYear()} Mastrotickets · Official Motorsport & Concert Ticketing. All rights reserved.
+            © {new Date().getFullYear()} Mastrotickets · Official Live Event & Hospitality Ticketing. All rights reserved.
           </p>
 
           <p className="text-[11px] max-w-xl text-center md:text-right leading-relaxed">
-            Legal notice: F1, FORMULA 1, GRAND PRIX, and related marks are trademarks of Formula One Licensing B.V. Mastrotickets is headquartered in Budapest, Hungary and issues verified passes for the Abu Dhabi Grand Prix at Yas Marina Circuit, After-Race Concerts, and official Formula 1 events.
+            Mastrotickets is headquartered in Budapest, Hungary and issues verified digital passes for motorsports, concerts, festivals, sports events, and VIP hospitality experiences.
           </p>
         </div>
 

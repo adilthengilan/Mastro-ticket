@@ -13,24 +13,24 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
 
   const faqs = [
     {
-      q: 'How and when will I receive my Abu Dhabi Grand Prix & After-Race Concert tickets?',
-      a: 'All tickets issued by Mastrotickets are verified electronic passes delivered via Mobile Ticket Transfer or secure 2D barcoded e-tickets. Upon payment verification, your order confirmation and delivery instructions are sent to your email and accessible in your customer portal for entry at Yas Marina Circuit and Etihad Park in Abu Dhabi.'
+      q: 'How and when will I receive my event tickets?',
+      a: 'All tickets issued by Mastrotickets are verified electronic passes delivered via Mobile Ticket Transfer or secure 2D barcoded e-tickets. Upon payment verification, your order confirmation and delivery instructions are sent to your email and accessible in your customer portal.'
     },
     {
-      q: 'How do I get to Yas Marina Circuit and the Yasalam After-Race Concerts?',
-      a: 'Yas Marina Circuit is located on Yas Island, Abu Dhabi, approximately 15 minutes from Zayed International Airport and 30 minutes from downtown Abu Dhabi. Complimentary Yas Express circular shuttle buses connect all grandstands with Etihad Park for the Yasalam After-Race Concerts throughout race weekend.'
+      q: 'Can I book tickets as a guest without creating an account?',
+      a: 'Yes. You can complete checkout as a guest using your email address and phone number. Your order confirmation and barcoded e-tickets are sent directly to your email, and you can link them to an account at any time.'
     },
     {
-      q: 'What is included with 3-Day Weekend Passes, After-Race Concerts, and Hospitality packages?',
-      a: '3-Day Weekend Passes grant full Friday Practice, Saturday Qualifying, and Sunday Grand Prix entry to your chosen grandstand or Abu Dhabi Hill, plus access to the F1 Fanzone, Oasis entertainment areas, and corresponding Yasalam After-Race Concerts at Etihad Park.'
+      q: 'What is included with multi-day passes and VIP hospitality packages?',
+      a: 'Each ticket or hospitality package lists its exact session coverage, seating section, entry gates, and included benefits on the event detail page prior to checkout.'
     },
     {
-      q: 'Are multiple tickets booked together guaranteed to be seated side-by-side?',
-      a: 'Yes. When booking multiple grandstand tickets in the same order, our inventory engine reserves adjacent seats together whenever available in your selected grandstand category.'
+      q: 'Are multiple seated tickets booked together guaranteed to be side-by-side?',
+      a: 'Yes. When booking multiple seated or grandstand tickets in the same order, our inventory engine allocates adjacent seats together whenever available in your selected category.'
     },
     {
       q: 'What is the refund and cancellation policy?',
-      a: 'In accordance with Formula 1 promoter regulations and European consumer standards, confirmed tickets are non-cancellable except if the event is officially cancelled by the FIA/promoter. In the event of promoter cancellation, full refunds are automatically returned to your original payment method via Stripe.'
+      a: 'In accordance with official event promoter regulations and consumer standards, confirmed tickets are non-cancellable except if the event is officially cancelled by the organizer. In the event of organizer cancellation, full refunds are returned to your original payment method via Stripe.'
     },
     {
       q: 'Which payment methods and currencies are accepted?',
@@ -55,13 +55,13 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
         <div className="text-center mb-12">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 bg-white border border-[#E2E8F0] rounded-full text-xs font-bold text-[#123B67] uppercase mb-3 shadow-2xs">
             <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-            <span>ABU DHABI GRAND PRIX & AFTER-RACE CONCERTS · SUPPORT & FAQ</span>
+            <span>OFFICIAL TICKETING & HOSPITALITY · SUPPORT & FAQ</span>
           </div>
           <h1 className="font-sports font-black text-3xl sm:text-5xl text-[#0B1F3A] uppercase tracking-tight">
             How Can We <span className="text-[#123B67]">Assist You?</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#64748B] mt-2 max-w-lg mx-auto">
-            Find answers regarding Yas Marina Circuit grandstands in Abu Dhabi, Yasalam After-Race Concerts, VIP hospitality, and mobile ticket delivery.
+            Find answers regarding event seating, VIP hospitality packages, order verification, and digital e-ticket delivery.
           </p>
         </div>
 
@@ -107,7 +107,7 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
               MastroTickets Concierge Desk
             </h3>
             <p className="text-xs text-[#64748B] mb-6 leading-relaxed">
-              Headquartered in Budapest, Hungary, our dedicated customer concierge desk assists with Yas Marina Circuit grandstand allocations, Yasalam After-Race Concert upgrades, Paddock Club™ suites, and group bookings for the Abu Dhabi Grand Prix.
+              Headquartered in Budapest, Hungary, our dedicated customer concierge desk assists with seating allocations, VIP hospitality packages, corporate group bookings, and e-ticket delivery across all live events.
             </p>
 
             <div className="space-y-3 text-xs text-[#475569]">
@@ -135,11 +135,11 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
                   onChange={(e) => setContactSubject(e.target.value)}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
                 >
-                  <option value="General Inquiry">General Abu Dhabi GP Inquiry</option>
-                  <option value="Seating & Grandstands">Yas Marina Grandstand Seating</option>
-                  <option value="VIP Paddock Club">Formula 1 Paddock Club™</option>
-                  <option value="VIP Hospitality">Yas Marina VIP Suite Hospitality</option>
-                  <option value="Concerts & Transfers">Yasalam After-Race Concerts & Transfers</option>
+                  <option value="General Inquiry">General Ticketing Inquiry</option>
+                  <option value="Seating & Grandstands">Seating & Grandstand Allocations</option>
+                  <option value="VIP Hospitality">VIP Suites & Hospitality Packages</option>
+                  <option value="Concerts & Festivals">Concerts, Festivals & Live Shows</option>
+                  <option value="Order & E-Ticket Delivery">Order & E-Ticket Delivery</option>
                 </select>
               </div>
 
@@ -148,7 +148,7 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
                 <textarea
                   rows={4}
                   required
-                  placeholder="How can our Abu Dhabi Grand Prix & After-Race Concerts concierge help you today?..."
+                  placeholder="How can our ticketing concierge team help you today?..."
                   value={contactMessage}
                   onChange={(e) => setContactMessage(e.target.value)}
                   className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-[#111827] focus:border-[#123B67] focus:outline-none"
