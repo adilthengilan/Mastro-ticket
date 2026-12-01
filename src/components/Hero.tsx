@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, ArrowRight, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../services/store';
+import { HeroBannerShimmer } from './ShimmerSkeleton';
 
 interface HeroProps {
   navigate: (path: string) => void;
@@ -8,11 +9,12 @@ interface HeroProps {
 }
 
 export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
-  const { events, heroBanners } = useStore();
+  const { events, heroBanners, isHeroLoading } = useStore();
 
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>('');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+  const [isBannerImageLoaded, setIsBannerImageLoaded] = useState<boolean>(false);
 
   // Filter enabled hero banners within optional start/end visibility schedule, sorted by displayOrder
   const visibleBanners = useMemo(() => {
@@ -43,6 +45,11 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
   }, [visibleBanners.length]);
 
   const activeBanner = visibleBanners[activeSlideIndex];
+
+  useEffect(() => {
+    setIsBannerImageLoaded(false);
+  }, [activeBanner?.id, activeBanner?.desktopImage]);
+
   const associatedEvent = useMemo(() => {
     if (!activeBanner?.associatedEventId) return undefined;
     return events.find(
@@ -79,6 +86,10 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
     }
     navigate('/events');
   };
+
+  if (isHeroLoading && visibleBanners.length === 0) {
+    return <HeroBannerShimmer />;
+  }
 
   // When no hero banners are configured in the Admin Panel, render only the clean search bar without dummy hero image or dummy hero copy
   if (!activeBanner) {
@@ -150,17 +161,26 @@ export const Hero: React.FC<HeroProps> = ({ navigate, onSearch }) => {
       {/* Independent Hero Banner Background Media Layer (Desktop & Mobile responsive images from Admin Panel) */}
       <div className="absolute inset-0 z-0">
         {activeBanner.desktopImage ? (
-          <picture>
-            {activeBanner.mobileImage && (
-              <source media="(max-width: 767px)" srcSet={activeBanner.mobileImage} />
+          <>
+            {!isBannerImageLoaded && (
+              <div className="absolute inset-0 mastro-shimmer-navy z-0" aria-hidden="true" />
             )}
-            <img
-              src={activeBanner.desktopImage}
-              alt={activeBanner.title}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center transition-all duration-700 ease-in-out"
-            />
-          </picture>
+            <picture>
+              {activeBanner.mobileImage && (
+                <source media="(max-width: 767px)" srcSet={activeBanner.mobileImage} />
+              )}
+              <img
+                src={activeBanner.desktopImage}
+                alt={activeBanner.title}
+                referrerPolicy="no-referrer"
+                onLoad={() => setIsBannerImageLoaded(true)}
+                onError={() => setIsBannerImageLoaded(true)}
+                className={`w-full h-full object-cover object-center transition-opacity duration-500 ease-in-out ${
+                  isBannerImageLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            </picture>
+          </>
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67]" />
         )}

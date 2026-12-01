@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useStore } from '../services/store';
 import { GrandPrixCard } from '../components/GrandPrixCard';
+import { EventCardShimmer } from '../components/ShimmerSkeleton';
 import { Hero } from '../components/Hero';
 import { EVENT_TYPE_LABELS, EventTypeKind } from '../types';
 import {
@@ -16,7 +17,7 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
-  const { events } = useStore();
+  const { events, isCatalogLoading } = useStore();
 
   const publishedEvents = useMemo(
     () =>
@@ -193,7 +194,11 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
             </button>
           </div>
 
-          {upcomingEvents.length === 0 ? (
+          {isCatalogLoading && upcomingEvents.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <EventCardShimmer count={4} />
+            </div>
+          ) : upcomingEvents.length === 0 ? (
             <div className="bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-10 text-center">
               <Calendar className="w-8 h-8 text-[#123B67] mx-auto mb-2.5" />
               <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase">

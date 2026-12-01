@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../services/store';
-import {
-  findBestSeatAllocation,
-  formatCustomerSeatAvailabilityHeadline,
-} from '../services/seatAllocationEngine';
+import { findBestSeatAllocation } from '../services/seatAllocationEngine';
 import {
   ShoppingBag,
   Trash2,
@@ -208,9 +205,6 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                           excludeReservationId: activeReservation?.reservationId,
                         }).canAllocate
                       : false);
-                  const headlineInfo = liveTicket
-                    ? formatCustomerSeatAvailabilityHeadline(liveTicket, item.quantity)
-                    : null;
 
                   return (
                     <div
@@ -232,12 +226,6 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                         <p className="text-xs text-[#64748B] font-sans">
                           {item.circuit} · {item.section}
                         </p>
-
-                        {liveTicket && !item.isAddon && headlineInfo && (
-                          <p className="text-[11px] font-mono text-[#15803D]">
-                            {headlineInfo.headline} · Max {liveTicket.maxPerOrder || 8} per order
-                          </p>
-                        )}
                       </div>
 
                       {/* Quantity Controls & Price */}

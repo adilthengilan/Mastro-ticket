@@ -170,6 +170,296 @@
       "maxPerOrder": 8,
       "isAssignedSeating": true,
       "imageUrl": ""
+    },
+    "tkt-custom-1796087419792-rsm0": {
+      "id": "tkt-custom-1796087419792-rsm0",
+      "eventId": "evt-1796085131893",
+      "category": "formula-1",
+      "raceDay": "Friday",
+      "name": "North Straight Grandstand",
+      "section": "Grandstand",
+      "description": "",
+      "price": 55,
+      "originalPrice": 0,
+      "fee": 0,
+      "vatIncluded": false,
+      "vatRate": 5,
+      "capacity": 4,
+      "availableQuantity": 4,
+      "status": "low_inventory",
+      "maxPerOrder": 4,
+      "isAssignedSeating": true,
+      "seatBlocks": [
+        {
+          "section": "Grandstand",
+          "row": "Row A",
+          "id": "blk-tkt-1796087419791-block-a-1",
+          "name": "Block A",
+          "seats": [
+            {
+              "id": "seat-blk-tkt-1796087419791-block-a-1-1-1",
+              "sequenceIndex": 0,
+              "seatNumber": "1",
+              "grandstand": "Grandstand",
+              "row": "Row A",
+              "numericSeat": 1,
+              "status": "available",
+              "blockName": "Block A",
+              "blockId": "blk-tkt-1796087419791-block-a-1",
+              "section": "Grandstand"
+            },
+            {
+              "row": "Row A",
+              "grandstand": "Grandstand",
+              "id": "seat-blk-tkt-1796087419791-block-a-1-2-2",
+              "seatNumber": "2",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796087419791-block-a-1",
+              "blockName": "Block A",
+              "numericSeat": 2,
+              "sequenceIndex": 1,
+              "status": "available"
+            }
+          ],
+          "grandstand": "Grandstand",
+          "displayOrder": 1
+        },
+        {
+          "grandstand": "Grandstand",
+          "section": "Grandstand",
+          "id": "blk-tkt-1796087419791-block-b-2",
+          "name": "Block B",
+          "displayOrder": 2,
+          "seats": [
+            {
+              "sequenceIndex": 0,
+              "status": "available",
+              "id": "seat-blk-tkt-1796087419791-block-b-2-5-1",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796087419791-block-b-2",
+              "numericSeat": 5,
+              "row": "Row A",
+              "seatNumber": "5",
+              "grandstand": "Grandstand",
+              "blockName": "Block B"
+            },
+            {
+              "id": "seat-blk-tkt-1796087419791-block-b-2-6-2",
+              "grandstand": "Grandstand",
+              "row": "Row A",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796087419791-block-b-2",
+              "sequenceIndex": 1,
+              "numericSeat": 6,
+              "seatNumber": "6",
+              "status": "available",
+              "blockName": "Block B"
+            }
+          ],
+          "row": "Row A"
+        }
+      ],
+      "seatAllocationRules": {
+        "preferExactBlockFit": false,
+        "allowSplitAcrossBlocks": false
+      },
+      "imageUrl": "https://res.cloudinary.com/duzsqojua/image/upload/v1796087281/mastrotickets/tickets/wlvomc2aowqsu1ezoyws.png"
+    },
+    "tkt-custom-1796087651787-m8zm": {
+      "id": "tkt-custom-1796087651787-m8zm",
+      "eventId": "evt-1796085131893",
+      "category": "formula-1",
+      "raceDay": "Friday",
+      "name": "North Grand Stand",
+      "section": "Grandstand",
+      "description": "Clear View\nMobile Ticket Transfer\nSeated Together\nRace Pass Only",
+      "price": 69,
+      "originalPrice": 0,
+      "fee": 0,
+      "vatIncluded": false,
+      "vatRate": 5,
+      "capacity": 10,
+      "availableQuantity": 10,
+      "status": "low_inventory",
+      "maxPerOrder": 10,
+      "isAssignedSeating": true,
+      "imageUrl": "https://res.cloudinary.com/duzsqojua/image/upload/v1796087584/mastrotickets/tickets/xjq66oshjliftfwkcnck.png"
+    },
+    "tkt-custom-1796088560475-jgcz": {
+      "id": "tkt-custom-1796088560475-jgcz",
+      "eventId": "evt-1796085131893",
+      "category": "formula-1",
+      "raceDay": "Friday",
+      "name": "North Grand Stand",
+      "section": "Grandstand",
+      "description": "",
+      "price": 69,
+      "originalPrice": 0,
+      "fee": 0,
+      "vatIncluded": false,
+      "vatRate": 5,
+      "capacity": 10,
+      "availableQuantity": 10,
+      "status": "low_inventory",
+      "maxPerOrder": 10,
+      "isAssignedSeating": true,
+      "seatBlocks": [
+        {
+          "grandstand": "Grandstand",
+          "id": "blk-tkt-1796088560474-block-a-1",
+          "displayOrder": 1,
+          "name": "Block A",
+          "seats": [
+            {
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "sequenceIndex": 0,
+              "seatNumber": "1",
+              "section": "Grandstand",
+              "status": "available",
+              "grandstand": "Grandstand",
+              "id": "seat-blk-tkt-1796088560474-block-a-1-1-1",
+              "row": "Row A",
+              "blockName": "Block A",
+              "numericSeat": 1
+            },
+            {
+              "row": "Row A",
+              "blockName": "Block A",
+              "numericSeat": 2,
+              "id": "seat-blk-tkt-1796088560474-block-a-1-2-2",
+              "status": "available",
+              "sequenceIndex": 1,
+              "grandstand": "Grandstand",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "seatNumber": "2"
+            },
+            {
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "section": "Grandstand",
+              "numericSeat": 3,
+              "status": "available",
+              "blockName": "Block A",
+              "grandstand": "Grandstand",
+              "row": "Row A",
+              "id": "seat-blk-tkt-1796088560474-block-a-1-3-3",
+              "seatNumber": "3",
+              "sequenceIndex": 2
+            },
+            {
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "row": "Row A",
+              "sequenceIndex": 3,
+              "blockName": "Block A",
+              "seatNumber": "4",
+              "id": "seat-blk-tkt-1796088560474-block-a-1-4-4",
+              "status": "available",
+              "numericSeat": 4,
+              "grandstand": "Grandstand"
+            },
+            {
+              "seatNumber": "5",
+              "id": "seat-blk-tkt-1796088560474-block-a-1-5-5",
+              "blockName": "Block A",
+              "row": "Row A",
+              "grandstand": "Grandstand",
+              "status": "available",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "sequenceIndex": 4,
+              "numericSeat": 5
+            },
+            {
+              "grandstand": "Grandstand",
+              "row": "Row A",
+              "id": "seat-blk-tkt-1796088560474-block-a-1-6-6",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-a-1",
+              "seatNumber": "6",
+              "numericSeat": 6,
+              "sequenceIndex": 5,
+              "blockName": "Block A",
+              "status": "available"
+            }
+          ],
+          "row": "Row A",
+          "section": "Grandstand"
+        },
+        {
+          "section": "Grandstand",
+          "grandstand": "Grandstand",
+          "displayOrder": 2,
+          "seats": [
+            {
+              "grandstand": "Grandstand",
+              "sequenceIndex": 0,
+              "blockName": "Block B",
+              "seatNumber": "9",
+              "status": "available",
+              "id": "seat-blk-tkt-1796088560474-block-b-2-9-1",
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-b-2",
+              "numericSeat": 9,
+              "row": "Row A"
+            },
+            {
+              "numericSeat": 10,
+              "blockName": "Block B",
+              "grandstand": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-b-2",
+              "section": "Grandstand",
+              "seatNumber": "10",
+              "row": "Row A",
+              "status": "available",
+              "id": "seat-blk-tkt-1796088560474-block-b-2-10-2",
+              "sequenceIndex": 1
+            }
+          ],
+          "name": "Block B",
+          "id": "blk-tkt-1796088560474-block-b-2",
+          "row": "Row A"
+        },
+        {
+          "seats": [
+            {
+              "sequenceIndex": 0,
+              "section": "Grandstand",
+              "blockId": "blk-tkt-1796088560474-block-c-3",
+              "grandstand": "Grandstand",
+              "id": "seat-blk-tkt-1796088560474-block-c-3-13-1",
+              "numericSeat": 13,
+              "seatNumber": "13",
+              "blockName": "Block C",
+              "row": "Row A",
+              "status": "available"
+            },
+            {
+              "numericSeat": 14,
+              "row": "Row A",
+              "sequenceIndex": 1,
+              "seatNumber": "14",
+              "blockName": "Block C",
+              "grandstand": "Grandstand",
+              "id": "seat-blk-tkt-1796088560474-block-c-3-14-2",
+              "blockId": "blk-tkt-1796088560474-block-c-3",
+              "section": "Grandstand",
+              "status": "available"
+            }
+          ],
+          "displayOrder": 3,
+          "name": "Block C",
+          "section": "Grandstand",
+          "row": "Row A",
+          "grandstand": "Grandstand",
+          "id": "blk-tkt-1796088560474-block-c-3"
+        }
+      ],
+      "seatAllocationRules": {
+        "allowSplitAcrossBlocks": false,
+        "preferExactBlockFit": false
+      },
+      "imageUrl": "https://res.cloudinary.com/duzsqojua/image/upload/v1796087584/mastrotickets/tickets/xjq66oshjliftfwkcnck.png"
     }
   },
   "discounts": {},

@@ -89,7 +89,7 @@ service cloud.firestore {
         isNonEmptyString(data.category, 120) &&
         isNonEmptyString(data.raceDay, 64) &&
         isNonEmptyString(data.name, 200) &&
-        isNonEmptyString(data.section, 200) &&
+        data.section is string && data.section.size() <= 200 &&
         data.price is number && data.price >= 0 &&
         data.fee is number && data.fee >= 0 &&
         data.capacity is number && data.capacity >= 0 && data.capacity <= 500000 &&

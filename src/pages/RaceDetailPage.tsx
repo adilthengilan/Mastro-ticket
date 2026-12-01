@@ -2,9 +2,9 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useStore } from '../services/store';
 import { TicketType, EVENT_TYPE_LABELS } from '../types';
 import { TicketQuantityModal } from '../components/TicketQuantityModal';
+import { TicketCardShimmer } from '../components/ShimmerSkeleton';
 import {
   findBestSeatAllocation,
-  formatCustomerSeatAvailabilityHeadline,
   computeTicketSeatSummary,
   hasActiveSeatBlocks,
 } from '../services/seatAllocationEngine';
@@ -76,6 +76,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     refreshLiveInventory,
     reserveAndSelectTicket,
     isInventoryLoading,
+    isCatalogLoading,
     activeReservation,
   } = useStore();
 
@@ -267,19 +268,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     });
   }, [sessionFilteredTickets, requestedQuantity, activeReservation?.reservationId]);
 
-  // Categories that still have seats in stock, but not enough seats together in one block for requestedQuantity
-  const splitRestrictedCategories = useMemo(() => {
-    return sessionFilteredTickets.filter((t) => {
-      if (t.status === 'sold_out') return false;
-      const summary = computeTicketSeatSummary(t);
-      if (summary.availableSeats <= 0 || summary.maxTogetherQuantity <= 0) return false;
-      const check = findBestSeatAllocation(t, requestedQuantity, {
-        excludeReservationId: activeReservation?.reservationId,
-      });
-      return !check.canAllocate && summary.maxTogetherQuantity < requestedQuantity;
-    });
-  }, [sessionFilteredTickets, requestedQuantity, activeReservation?.reservationId]);
-
   useEffect(() => {
     if (!confirmingTicket) return;
     const liveMatch = eventTickets.find((t) => t.id === confirmingTicket.id);
@@ -434,78 +422,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     event.categoryName ||
     (event.eventType ? EVENT_TYPE_LABELS[event.eventType] : '') ||
     'OFFICIAL LIVE EVENT';
-
-  // Helper to collect dynamic category-specific badges/attributes for a ticket
-  const getTicketDynamicSpecs = (ticket: TicketType): Array<{ label: string; value: string }> => {
-    const specs: Array<{ label: string; value: string }> = [];
-
-    if (ticket.ticketType) {
-      specs.push({ label: 'Ticket Type', value: ticket.ticketType });
-    }
-    if (ticket.packageName) {
-      specs.push({ label: 'Package', value: ticket.packageName });
-    }
-
-    if (ticket.motorsportDetails) {
-      const m = ticket.motorsportDetails;
-      if (m.sessionType) specs.push({ label: 'Session', value: m.sessionType });
-      if (m.grandstand) specs.push({ label: 'Grandstand', value: m.grandstand });
-      if (m.seatingSection) specs.push({ label: 'Section', value: m.seatingSection });
-      if (m.seatInformation) specs.push({ label: 'Seating', value: m.seatInformation });
-      if (m.hospitalityAccess) specs.push({ label: 'Hospitality', value: m.hospitalityAccess });
-      if (m.paddockAccess) specs.push({ label: 'Paddock', value: m.paddockAccess });
-    }
-
-    if (ticket.concertDetails) {
-      const c = ticket.concertDetails;
-      if (c.artistInfo) specs.push({ label: 'Artist / Performer', value: c.artistInfo });
-      if (c.performanceDate) specs.push({ label: 'Performance Date', value: c.performanceDate });
-      if (c.performanceTime) specs.push({ label: 'Time', value: c.performanceTime });
-      if (c.seatingMode) specs.push({ label: 'Mode', value: c.seatingMode });
-      if (c.accessTier) specs.push({ label: 'Access Tier', value: c.accessTier });
-      if (c.ageRestrictions) specs.push({ label: 'Age Policy', value: c.ageRestrictions });
-    }
-
-    if (ticket.festivalDetails) {
-      const f = ticket.festivalDetails;
-      if (f.festivalDay) specs.push({ label: 'Festival Day', value: f.festivalDay });
-      if (f.passDuration) specs.push({ label: 'Duration', value: f.passDuration });
-      if (f.passTier) specs.push({ label: 'Pass Tier', value: f.passTier });
-      if (f.campingAccess) specs.push({ label: 'Camping', value: f.campingAccess });
-      if (f.fastTrackEntry) specs.push({ label: 'Entry', value: f.fastTrackEntry });
-    }
-
-    if (ticket.sportsDetails) {
-      const s = ticket.sportsDetails;
-      if (s.competition) specs.push({ label: 'Competition', value: s.competition });
-      if (s.homeTeam || s.awayTeam) {
-        specs.push({
-          label: 'Fixture',
-          value: [s.homeTeam, s.awayTeam].filter(Boolean).join(' vs '),
-        });
-      }
-      if (s.matchDate) specs.push({ label: 'Match Date', value: s.matchDate });
-      if (s.matchTime) specs.push({ label: 'Kickoff / Start', value: s.matchTime });
-      if (s.stand) specs.push({ label: 'Stand', value: s.stand });
-      if (s.row) {
-        specs.push({
-          label: 'Row',
-          value: `Row ${s.row}`,
-        });
-      }
-      if (s.hospitalityPackage) specs.push({ label: 'Hospitality', value: s.hospitalityPackage });
-    }
-
-    if (Array.isArray(ticket.customAttributes)) {
-      ticket.customAttributes.forEach((attr) => {
-        if (attr?.label && attr?.value) {
-          specs.push({ label: attr.label, value: attr.value });
-        }
-      });
-    }
-
-    return specs;
-  };
 
   return (
     <div className="bg-[#FFFFFF] min-h-screen pb-20 text-[#111827]">
@@ -726,82 +642,33 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                 </span>
               </div>
 
-              {eligibleTickets.length === 0 ? (
+              {isInventoryLoading || isCatalogLoading ? (
+                <TicketCardShimmer count={3} />
+              ) : eligibleTickets.length === 0 ? (
                 <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center shadow-xs space-y-4">
                   <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-[#B45309] flex items-center justify-center mx-auto">
                     <AlertCircle className="w-6 h-6" />
                   </div>
                   <div className="space-y-1 max-w-md mx-auto">
                     <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide">
-                      No Categories Have {requestedQuantity}{' '}
-                      {requestedQuantity === 1 ? 'Seat' : 'Seats'} Available Together
+                      No Ticket Categories Match Your Selection
                     </h3>
                     <p className="text-xs text-[#64748B] font-sans leading-relaxed">
                       {maxAvailableInCurrentFilter > 0 ? (
                         <>
-                          The maximum available together in a single booking for this filter is{' '}
-                          <strong className="text-[#0B1F3A] font-mono">
-                            {maxAvailableInCurrentFilter}
-                          </strong>{' '}
-                          {maxAvailableInCurrentFilter === 1 ? 'seat' : 'seats'}. Lower your
-                          quantity to see eligible categories seated together.
+                          Lower your ticket quantity or adjust your filter to view eligible ticket categories.
                         </>
                       ) : maxSelectableForEvent > 0 ? (
                         <>
-                          No tickets match your current session/category filter, but up to{' '}
-                          <strong className="text-[#0B1F3A] font-mono">
-                            {maxSelectableForEvent}
-                          </strong>{' '}
-                          seat(s) together are available in other sessions for this event.
+                          No tickets match your current session/category filter. Switch tabs to view available passes for other sessions.
                         </>
                       ) : (
                         <>
-                          All ticket categories for this event are currently sold out or held in
-                          active checkouts. Refresh live stock to check for released holds.
+                          All ticket categories for this event are currently sold out or held in active checkouts. Refresh live stock to check for released holds.
                         </>
                       )}
                     </p>
                   </div>
-
-                  {splitRestrictedCategories.length > 0 && (
-                    <div className="max-w-lg mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 text-left space-y-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#123B67] block">
-                        Available Seated-Together Combinations
-                      </span>
-                      <div className="space-y-1.5">
-                        {splitRestrictedCategories.map((cat) => {
-                          const info = formatCustomerSeatAvailabilityHeadline(
-                            cat,
-                            cat.availableQuantity
-                          );
-                          const summary = computeTicketSeatSummary(cat);
-                          return (
-                            <div
-                              key={cat.id}
-                              className="flex items-center justify-between gap-2 text-xs bg-white border border-[#E2E8F0] rounded-lg px-3 py-2"
-                            >
-                              <div>
-                                <div className="font-bold text-[#0B1F3A]">{cat.name}</div>
-                                <div className="text-[11px] text-[#15803D] font-medium">
-                                  {info.headline}
-                                </div>
-                              </div>
-                              {summary.maxTogetherQuantity > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleConfirmQuantity(summary.maxTogetherQuantity)}
-                                  className="px-2.5 py-1.5 bg-[#123B67] hover:bg-[#1D5288] text-white text-[11px] font-semibold rounded transition-colors cursor-pointer shrink-0"
-                                >
-                                  Select {summary.maxTogetherQuantity}{' '}
-                                  {summary.maxTogetherQuantity === 1 ? 'Seat' : 'Seats'}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
 
                   <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                     {maxSelectableForEvent > 0 && (
@@ -831,7 +698,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                       className="px-4 py-2.5 bg-white hover:bg-[#F5F7FA] border border-[#E2E8F0] text-[#475569] text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isInventoryLoading ? 'animate-spin' : ''}`} />
-                      <span>Refresh Availability</span>
+                      <span>Refresh Tickets</span>
                     </button>
                   </div>
                 </div>
@@ -842,13 +709,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     // STRICT MEDIA INDEPENDENCE: Only render ticket's own coverImage/imageUrl/packageImage, never inherit event.banner!
                     const ticketCoverSrc =
                       ticket.coverImage || ticket.imageUrl || ticket.packageImage || '';
-                    const seatSummary = computeTicketSeatSummary(ticket);
-                    const seatAvailInfo = formatCustomerSeatAvailabilityHeadline(
-                      ticket,
-                      requestedQuantity
-                    );
-                    const isLowStock = seatSummary.availableSeats <= 10;
-                    const dynamicSpecs = getTicketDynamicSpecs(ticket);
                     const vatExcluded =
                       ticket.vatIncluded === false && Number(ticket.vatRate || 0) > 0;
                     const vatRate = Number(ticket.vatRate || 0);
@@ -874,7 +734,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             <div className="w-full h-full min-h-[160px] flex flex-col items-center justify-center bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67] text-white p-4 text-center">
                               <Ticket className="w-7 h-7 text-sky-300 mb-1.5" />
                               <span className="font-sports text-sm uppercase tracking-wider font-bold">
-                                {ticket.ticketType || ticket.raceDay}
+                                {ticket.raceDay}
                               </span>
                               <span className="text-[10px] text-slate-300 mt-0.5">
                                 {ticket.section}
@@ -886,50 +746,26 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                           </div>
                         </div>
 
-                        {/* Middle: Ticket Info, Dynamic Category Fields, Features & Benefits */}
+                        {/* Middle: Ticket Details & Features Only */}
                         <div className="p-5 flex-1 flex flex-col justify-between gap-3">
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[11px] font-bold text-[#123B67] uppercase tracking-wider">
                                 {ticket.category.replace(/_/g, ' ')}
                               </span>
-                              {ticket.ticketType && (
+                              {ticket.raceDay && (
                                 <>
                                   <span className="text-slate-300">·</span>
-                                  <span className="text-[11px] font-semibold text-[#0B1F3A] uppercase">
-                                    {ticket.ticketType}
+                                  <span className="text-[11px] font-medium text-[#64748B]">
+                                    {ticket.raceDay}
                                   </span>
                                 </>
                               )}
-                              <span className="text-slate-300">·</span>
-                              <span
-                                className={`text-xs font-mono font-bold tabular-nums ${
-                                  isLowStock ? 'text-[#B45309]' : 'text-[#15803D]'
-                                }`}
-                              >
-                                {seatAvailInfo.headline}
-                              </span>
                             </div>
 
                             <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide leading-snug">
                               {ticket.name}
                             </h3>
-
-                            {/* Customer-Facing Seated-Together Availability Banner (Never Exposes Seat Numbers) */}
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-[#15803D] text-[11px] font-semibold">
-                                <Check className="w-3 h-3 shrink-0" />
-                                <span>{seatAvailInfo.headline}</span>
-                              </span>
-                              {seatAvailInfo.togetherBadges.map((badge, bIdx) => (
-                                <span
-                                  key={bIdx}
-                                  className="inline-flex items-center px-2 py-0.5 rounded bg-[#F5F7FA] border border-[#E2E8F0] text-[#0B1F3A] text-[10px] font-mono font-semibold"
-                                >
-                                  {badge}
-                                </span>
-                              ))}
-                            </div>
 
                             {ticket.shortDescription && (
                               <p className="text-xs font-medium text-[#111827] font-sans">
@@ -937,33 +773,19 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                               </p>
                             )}
 
-                            <p className="text-xs text-[#64748B] flex items-start gap-1.5 font-sans">
-                              <MapPin className="w-3.5 h-3.5 text-[#123B67] shrink-0 mt-0.5" />
-                              <span>
-                                <strong className="text-[#111827] font-medium">
-                                  {ticket.section}
-                                </strong>
-                                {ticket.description ? ` — ${ticket.description}` : ''}
-                              </span>
-                            </p>
-
-                            {/* Dynamic Category-Specific Metadata Grid */}
-                            {dynamicSpecs.length > 0 && (
-                              <div className="pt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {dynamicSpecs.map((spec, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2.5 py-1.5 text-[11px]"
-                                  >
-                                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#64748B] block">
-                                      {spec.label}
-                                    </span>
-                                    <span className="font-semibold text-[#0B1F3A] truncate block">
-                                      {spec.value}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
+                            {(ticket.section || ticket.description) && (
+                              <p className="text-xs text-[#64748B] flex items-start gap-1.5 font-sans">
+                                <MapPin className="w-3.5 h-3.5 text-[#123B67] shrink-0 mt-0.5" />
+                                <span>
+                                  {ticket.section && (
+                                    <strong className="text-[#111827] font-medium">
+                                      {ticket.section}
+                                    </strong>
+                                  )}
+                                  {ticket.section && ticket.description ? ' — ' : ''}
+                                  {ticket.description || ''}
+                                </span>
+                              </p>
                             )}
 
                             {/* Ticket Features List */}
@@ -1067,10 +889,12 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             type="button"
                             disabled={isValidatingSelection}
                             onClick={() => void handleSelectCategory(ticket)}
-                            className="w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                            className={`w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-75 ${
+                              isValidatingSelection ? 'mastro-shimmer-button' : ''
+                            }`}
                           >
                             <span>
-                              {isValidatingSelection ? 'Verifying Seats...' : 'Select Ticket'}
+                              {isValidatingSelection ? 'Verifying Ticket...' : 'Select Ticket'}
                             </span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -1422,9 +1246,6 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                   <p className="text-xs text-[#64748B] mt-0.5 truncate">
                     {confirmingTicket.section}
                   </p>
-                  <p className="text-[11px] font-mono font-semibold text-[#15803D] mt-1">
-                    {formatCustomerSeatAvailabilityHeadline(confirmingTicket, requestedQuantity).headline}
-                  </p>
                 </div>
               </div>
 
@@ -1519,7 +1340,9 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                   type="button"
                   disabled={isReserving}
                   onClick={() => void handleReserveAndCheckout()}
-                  className="flex-1 py-3 px-5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+                  className={`flex-1 py-3 px-5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-75 ${
+                    isReserving ? 'mastro-shimmer-button' : ''
+                  }`}
                 >
                   {isReserving ? (
                     <>

@@ -167,6 +167,8 @@ interface StoreContextType {
   reservationExpiredNotice: string | null;
   clearReservationExpiredNotice: () => void;
   isInventoryLoading: boolean;
+  isCatalogLoading: boolean;
+  isHeroLoading: boolean;
   
   // Actions
   setCurrency: (currency: CurrencyCode) => void;
@@ -576,6 +578,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [firestoreSyncError, setFirestoreSyncError] = useState<string | null>(null);
   const [isSyncingFirestore, setIsSyncingFirestore] = useState<boolean>(false);
   const [lastFirestoreSyncAt, setLastFirestoreSyncAt] = useState<string | null>(null);
+  const [isCatalogLoading, setIsCatalogLoading] = useState<boolean>(() => events.length === 0);
+  const [isHeroLoading, setIsHeroLoading] = useState<boolean>(() => heroBanners.length === 0);
 
   const syncedUserProfileUidRef = React.useRef<string | null>(null);
 
@@ -788,8 +792,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           writeStoredList(STORAGE_KEYS.EVENTS, cleanRemote);
           setLastFirestoreSyncAt(new Date().toISOString());
           setFirestoreSyncError(null);
+          setIsCatalogLoading(false);
         },
-        (msg) => setFirestoreSyncError(msg)
+        (msg) => {
+          setFirestoreSyncError(msg);
+          setIsCatalogLoading(false);
+        }
       ),
       subscribeToCollection<HeroBanner>(
         COLLECTIONS.HERO_BANNERS,
@@ -804,7 +812,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
           setHeroBanners(cleanRemote);
           writeStoredList(STORAGE_KEYS.HERO_BANNERS, cleanRemote);
-        }
+          setIsHeroLoading(false);
+        },
+        () => setIsHeroLoading(false)
       ),
       subscribeToCollection<TicketPackage>(
         COLLECTIONS.TICKET_PACKAGES,
@@ -825,12 +835,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         COLLECTIONS.TICKETS,
         (remoteItems) => {
           remoteItems.forEach((t) => {
-            if (DUMMY_SEED_IDS.has(t.id) || isTestOrDummyRecord(t)) {
+            if (
+              DUMMY_SEED_IDS.has(t.id) ||
+              (t.eventId && DUMMY_SEED_IDS.has(t.eventId)) ||
+              isTestOrDummyRecord(t)
+            ) {
               void removeDocument(COLLECTIONS.TICKETS, t.id);
             }
           });
           const cleanRemote = remoteItems.filter(
-            (t) => !DUMMY_SEED_IDS.has(t.id) && !isTestOrDummyRecord(t) && !deletedIdsRef.current.has(t.id)
+            (t) =>
+              !DUMMY_SEED_IDS.has(t.id) &&
+              !(t.eventId && DUMMY_SEED_IDS.has(t.eventId)) &&
+              !isTestOrDummyRecord(t) &&
+              !deletedIdsRef.current.has(t.id) &&
+              !(t.eventId && deletedIdsRef.current.has(t.eventId))
           );
           setTickets(cleanRemote);
           writeStoredList(STORAGE_KEYS.TICKETS, cleanRemote);
@@ -1322,12 +1341,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (activeReservation && expiredIds.has(activeReservation.reservationId)) {
       setActiveReservation(null);
     }
-
-    addAuditLog(
-      'RESERVATIONS_EXPIRED',
-      'SYSTEM_WORKER',
-      `Auto-released ${expiredActive.length} expired booking reservation(s) and restored inventory.`
-    );
 
     return expiredActive.length;
   };
@@ -2589,7 +2602,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...(input.ticketType ? { ticketType: input.ticketType.trim().slice(0, 120) } : {}),
       raceDay: (input.raceDay || 'Single-Day Pass').trim().slice(0, 64),
       name: (input.name || 'Event Ticket Pass').trim().slice(0, 200),
-      section: (input.section || 'General Admission').trim().slice(0, 200),
+      section: (input.section || '').trim().slice(0, 200),
       ...(input.shortDescription !== undefined
         ? { shortDescription: String(input.shortDescription).slice(0, 1000) }
         : {}),
@@ -3844,6 +3857,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         reservationExpiredNotice,
         clearReservationExpiredNotice,
         isInventoryLoading,
+        isCatalogLoading,
+        isHeroLoading,
         setCurrency,
         setCurrentUser,
         updateUserProfile,

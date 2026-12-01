@@ -169,7 +169,16 @@ export const TicketQuantityModal: React.FC<TicketQuantityModalProps> = ({
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {!hasAnyStock && !isLoadingInventory ? (
+          {isLoadingInventory ? (
+            <div className="space-y-4" aria-busy="true" aria-label="Checking live ticket inventory">
+              <div className="flex items-center justify-between">
+                <div className="h-3.5 w-32 rounded mastro-shimmer" />
+                <div className="h-3.5 w-20 rounded mastro-shimmer" />
+              </div>
+              <div className="h-16 w-full rounded-lg mastro-shimmer" />
+              <div className="h-11 w-full rounded-lg mastro-shimmer" />
+            </div>
+          ) : !hasAnyStock ? (
             <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
@@ -276,7 +285,9 @@ export const TicketQuantityModal: React.FC<TicketQuantityModalProps> = ({
             <button
               type="submit"
               disabled={!hasAnyStock || isLoadingInventory}
-              className="flex-1 py-3 px-5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`flex-1 py-3 px-5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-70 disabled:cursor-not-allowed ${
+                isLoadingInventory ? 'mastro-shimmer-button' : ''
+              }`}
             >
               {isLoadingInventory ? (
                 <>

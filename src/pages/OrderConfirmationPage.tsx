@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useStore } from '../services/store';
 import { extractOrderConfirmationDetails } from '../services/orderConfirmationTemplate';
 import { Order } from '../types';
+import { OrderVerificationShimmer } from '../components/ShimmerSkeleton';
 import {
   CheckCircle2,
   Printer,
@@ -67,14 +68,19 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({ or
 
   if (isVerifying && (!order || order.status === 'pending_payment')) {
     return (
-      <div className="bg-[#FFFFFF] min-h-[60vh] flex flex-col items-center justify-center text-[#111827] font-sans px-4">
-        <div className="w-8 h-8 border-2 border-[#123B67] border-t-transparent rounded-full animate-spin mb-3" />
-        <h2 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase">
-          Verifying Payment with Stripe Gateway...
-        </h2>
-        <p className="text-xs text-[#64748B] mt-1">
-          Confirming your transaction and generating official 2D barcode ticket passes.
-        </p>
+      <div className="bg-[#FFFFFF] min-h-[70vh] py-10 px-4 text-[#111827] font-sans">
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="flex flex-col items-center justify-center text-center">
+            <div className="w-8 h-8 border-2 border-[#123B67] border-t-transparent rounded-full animate-spin mb-3" />
+            <h2 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase">
+              Verifying Payment with Stripe Gateway...
+            </h2>
+            <p className="text-xs text-[#64748B] mt-1">
+              Confirming your transaction and generating official 2D barcode ticket passes.
+            </p>
+          </div>
+          <OrderVerificationShimmer />
+        </div>
       </div>
     );
   }

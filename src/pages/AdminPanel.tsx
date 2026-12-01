@@ -844,13 +844,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       ? ticketPackages.find((p) => p.id === ticketForm.packageId)
       : undefined;
 
-    const resolvedSection =
-      ticketForm.section.trim() ||
-      ticketForm.motorsportDetails.grandstand ||
-      ticketForm.concertDetails.seatingSection ||
-      ticketForm.sportsDetails.stand ||
-      ticketForm.ticketType ||
-      'General Access';
+    const resolvedSection = ticketForm.section.trim();
 
     const generatedInitialBlocks =
       ticketForm.isAssignedSeating && initialSeatBlockPattern.trim()
@@ -860,7 +854,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
             grandstand:
               ticketForm.motorsportDetails.grandstand ||
               ticketForm.sportsDetails.stand ||
-              resolvedSection,
+              resolvedSection ||
+              ticketForm.name.trim(),
             section:
               ticketForm.motorsportDetails.seatingSection ||
               ticketForm.concertDetails.seatingSection ||
@@ -4860,11 +4855,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone *</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone (Optional)</label>
                     <input
                       type="text"
-                      required
-                      placeholder="Section, Stand, or Zone"
+                      placeholder="Optional section, stand, or zone"
                       value={ticketForm.section}
                       onChange={(e) => setTicketForm({ ...ticketForm, section: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
@@ -5798,10 +5792,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone *</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Section / Zone (Optional)</label>
                     <input
                       type="text"
-                      required
+                      placeholder="Optional section, stand, or zone"
                       value={editingTicket.section}
                       onChange={(e) => setEditingTicket({ ...editingTicket, section: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"

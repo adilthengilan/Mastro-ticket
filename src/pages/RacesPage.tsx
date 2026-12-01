@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../services/store';
 import { GrandPrixCard } from '../components/GrandPrixCard';
+import { EventCardShimmer } from '../components/ShimmerSkeleton';
 import { EVENT_TYPE_LABELS, EventTypeKind } from '../types';
 import { Search, RotateCcw } from 'lucide-react';
 
@@ -15,7 +16,7 @@ export const RacesPage: React.FC<RacesPageProps> = ({
   initialSearch = '',
   initialCategory = '',
 }) => {
-  const { events, categories, formatPrice } = useStore();
+  const { events, categories, formatPrice, isCatalogLoading } = useStore();
 
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>(
@@ -278,7 +279,11 @@ export const RacesPage: React.FC<RacesPageProps> = ({
         </div>
 
         {/* Events Grid or Empty State */}
-        {filteredEvents.length > 0 ? (
+        {isCatalogLoading && filteredEvents.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+            <EventCardShimmer count={8} />
+          </div>
+        ) : filteredEvents.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {filteredEvents.map((event) => (
               <GrandPrixCard

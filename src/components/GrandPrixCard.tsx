@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { GrandPrixEvent, EVENT_TYPE_LABELS } from '../types';
 import { useStore } from '../services/store';
 import { MapPin, Calendar } from 'lucide-react';
@@ -10,6 +10,7 @@ interface GrandPrixCardProps {
 
 export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect }) => {
   const { formatPrice } = useStore();
+  const [isImgLoaded, setIsImgLoaded] = useState(false);
 
   // Independent listing/thumbnail image priority (never forces hero banner)
   const cardImage = event.listingImage || event.thumbnailImage || event.banner || '';
@@ -28,13 +29,22 @@ export const GrandPrixCard: React.FC<GrandPrixCardProps> = ({ event, onSelect })
       {/* Top Image Section with overlay & badges */}
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0B1F3A]">
         {cardImage ? (
-          <img
-            src={cardImage}
-            alt={event.name}
-            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-          />
+          <>
+            {!isImgLoaded && (
+              <div className="absolute inset-0 mastro-shimmer-navy" aria-hidden="true" />
+            )}
+            <img
+              src={cardImage}
+              alt={event.name}
+              onLoad={() => setIsImgLoaded(true)}
+              onError={() => setIsImgLoaded(true)}
+              className={`w-full h-full object-cover object-center group-hover:scale-105 transition-all duration-500 ${
+                isImgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+            />
+          </>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#071629] via-[#0B1F3A] to-[#123B67] p-4 text-center">
             <Calendar className="w-8 h-8 text-sky-300/70 mb-1.5" />

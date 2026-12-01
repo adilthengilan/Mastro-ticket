@@ -428,6 +428,24 @@ const SERVER_BLOCKED_TEST_IDS = new Set<string>([
   'res-1795958435090-56dc7e',
   'res-1795958435117-e7464c',
   'res-1795958435132-8a9a1f',
+  'gp-1795932526757',
+  'gp-1795960129079',
+  'gp-1795949609966',
+  'gp-1795987710809',
+  'tkt-custom-1795933380997-v1cr',
+  'tkt-custom-1795955871215-04bx',
+  'tkt-custom-1795960176688-445n',
+  'tkt-custom-1795985870130-5o04',
+  'tkt-custom-1795987218759-56rp',
+  'tkt-custom-1795987343512-ia2m',
+  'tkt-custom-1795987767235-qmm5',
+  'tkt-custom-1795988260566-ry95',
+  'tkt-custom-1795988922946-medf',
+  'tkt-custom-1796087651787-m8zm',
+  'cat-1795985781719',
+  'cat-1795985668339',
+  'cat-1795988637170',
+  'cat-1795988071621',
 ]);
 
 function isBlockedServerTestItem(item: unknown): boolean {
@@ -590,11 +608,17 @@ async function syncReservationToFirestore(reservation: ServerReservationRecord):
 }
 
 async function syncTicketToFirestore(ticket: ServerTicketRecord): Promise<void> {
-  if (!serverFirestoreDb) return;
+  if (!serverFirestoreDb || isBlockedServerTestItem(ticket)) return;
   try {
     await ensureServerFirebaseAdminAuth();
+    const ticketRef = doc(serverFirestoreDb, 'tickets', ticket.id);
+    const existingSnap = await getDoc(ticketRef);
+    if (!existingSnap.exists()) {
+      // Never re-create a ticket in Firestore from the server cache if it was deleted in Firestore
+      return;
+    }
     await setDoc(
-      doc(serverFirestoreDb, 'tickets', ticket.id),
+      ticketRef,
       stripUndefinedFields(ticket) as unknown as Record<string, unknown>,
       { merge: true }
     );
@@ -1822,6 +1846,7 @@ async function startServer() {
     let syncedTickets = 0;
     let syncedDiscounts = 0;
 
+    const incomingTicketIds = new Set<string>();
     for (const rawT of tickets) {
       if (
         rawT &&
@@ -1831,13 +1856,14 @@ async function startServer() {
         !isBlockedServerTestItem(rawT)
       ) {
         const t = syncTicketCountsFromSeatBlocks(rawT as TicketType);
+        incomingTicketIds.add(t.id);
         paymentStore.tickets[t.id] = {
           id: t.id,
           eventId: String(t.eventId || ''),
           category: String(t.category || 'grandstand'),
           raceDay: String(t.raceDay || '3-Day Package'),
           name: String(t.name || 'Ticket Pass'),
-          section: String(t.section || 'Main Grandstand'),
+          section: String(t.section || '').trim(),
           description: String(t.description || ''),
           price: Number(t.price),
           originalPrice: typeof t.originalPrice === 'number' ? t.originalPrice : undefined,
@@ -1859,6 +1885,16 @@ async function startServer() {
           imageUrl: String(t.imageUrl || ''),
         };
         syncedTickets++;
+      }
+    }
+
+    // Prune any server-cached tickets that were deleted or blocked
+    for (const existingId of Object.keys(paymentStore.tickets)) {
+      if (
+        isBlockedServerTestItem(paymentStore.tickets[existingId]) ||
+        (tickets.length > 0 && !incomingTicketIds.has(existingId))
+      ) {
+        delete paymentStore.tickets[existingId];
       }
     }
 

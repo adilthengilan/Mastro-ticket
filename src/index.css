@@ -121,10 +121,68 @@
   animation-play-state: paused;
 }
 
+@keyframes mastro-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.mastro-shimmer {
+  background: linear-gradient(
+    90deg,
+    #EEF2F6 0%,
+    #F8FAFC 45%,
+    #FFFFFF 50%,
+    #F8FAFC 55%,
+    #EEF2F6 100%
+  );
+  background-size: 200% 100%;
+  animation: mastro-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mastro-shimmer-navy {
+  background: linear-gradient(
+    90deg,
+    #0B1F3A 0%,
+    #163A63 45%,
+    #1E497C 50%,
+    #163A63 55%,
+    #0B1F3A 100%
+  );
+  background-size: 200% 100%;
+  animation: mastro-shimmer 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mastro-shimmer-button {
+  position: relative;
+  overflow: hidden;
+}
+
+.mastro-shimmer-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: mastro-shimmer 1.3s linear infinite;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mastro-marquee-track,
   .mastro-reviews-track-ltr,
-  .mastro-reviews-track-rtl {
+  .mastro-reviews-track-rtl,
+  .mastro-shimmer,
+  .mastro-shimmer-navy,
+  .mastro-shimmer-button::after {
     animation: none;
   }
 }
