@@ -19,7 +19,13 @@ import {
   SportsTicketDetails,
   CustomTicketAttribute,
 } from '../types';
-import { runCompleteFunctionalAudit, FullAuditReport } from '../services/qaAuditRunner';
+import { AdminSeatInventoryManager } from '../components/AdminSeatInventoryManager';
+import {
+  computeTicketSeatSummary,
+  buildSeatBlocksFromPattern,
+  syncTicketCountsFromSeatBlocks,
+  hasActiveSeatBlocks,
+} from '../services/seatAllocationEngine';
 import { auth } from '../firebase';
 import {
   uploadImageToCloudinary,
@@ -83,7 +89,6 @@ export type AdminTabKey =
   | 'discounts'
   | 'emails'
   | 'audit'
-  | 'qa_runner'
   | 'system';
 
 interface AdminPanelProps {
@@ -604,25 +609,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketEventFilter, setTicketEventFilter] = useState('all');
   const [ticketCategoryFilter, setTicketCategoryFilter] = useState('all');
-  const [ticketSubTab, setTicketSubTab] = useState<'catalog' | 'issued_passes'>('catalog');
+  const [ticketSubTab, setTicketSubTab] = useState<'catalog' | 'seat_inventory' | 'issued_passes'>('catalog');
+  const [seatInventoryTicketId, setSeatInventoryTicketId] = useState<string>('');
+  const [initialSeatBlockPattern, setInitialSeatBlockPattern] = useState<string>('');
 
   const [eventSearch, setEventSearch] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [customerSearch, setCustomerSearch] = useState('');
-
-  // QA Audit runner state
-  const [qaAuditReport, setQaAuditReport] = useState<FullAuditReport | null>(null);
-  const [isRunningAudit, setIsRunningAudit] = useState(false);
-
-  const handleRunAudit = async () => {
-    setIsRunningAudit(true);
-    const report = await runCompleteFunctionalAudit();
-    setQaAuditReport(report);
-    setIsRunningAudit(false);
-    showToast(`Audit completed: ${report.passedCount}/${report.totalTests} tests passed in ${report.durationMs}ms.`);
-  };
 
   // New Event Form State (Strictly empty/neutral — no hardcoded event defaults)
   const [eventForm, setEventForm] = useState(() => createEmptyEventForm());
@@ -849,19 +844,41 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       ? ticketPackages.find((p) => p.id === ticketForm.packageId)
       : undefined;
 
-    const created = createTicket({
+    const resolvedSection =
+      ticketForm.section.trim() ||
+      ticketForm.motorsportDetails.grandstand ||
+      ticketForm.concertDetails.seatingSection ||
+      ticketForm.sportsDetails.stand ||
+      ticketForm.ticketType ||
+      'General Access';
+
+    const generatedInitialBlocks =
+      ticketForm.isAssignedSeating && initialSeatBlockPattern.trim()
+        ? buildSeatBlocksFromPattern({
+            ticketId: `tkt-${Date.now()}`,
+            pattern: initialSeatBlockPattern.trim(),
+            grandstand:
+              ticketForm.motorsportDetails.grandstand ||
+              ticketForm.sportsDetails.stand ||
+              resolvedSection,
+            section:
+              ticketForm.motorsportDetails.seatingSection ||
+              ticketForm.concertDetails.seatingSection ||
+              ticketForm.sportsDetails.section ||
+              resolvedSection,
+            row: ticketForm.sportsDetails.row || 'Row A',
+            startSeatNumber: 1,
+            gapBetweenBlocks: 2,
+          })
+        : undefined;
+
+    const basePayload = {
       ...ticketForm,
       eventId: targetEventId,
       eventType: resolvedEventType,
       category: targetCategory,
       raceDay: targetRaceDay,
-      section:
-        ticketForm.section.trim() ||
-        ticketForm.motorsportDetails.grandstand ||
-        ticketForm.concertDetails.seatingSection ||
-        ticketForm.sportsDetails.stand ||
-        ticketForm.ticketType ||
-        'General Access',
+      section: resolvedSection,
       coverImage: coverResolved,
       imageUrl: coverResolved,
       packageImage: ticketForm.packageImage || selectedPkg?.imageUrl || '',
@@ -869,9 +886,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       packageDescription: ticketForm.packageDescription || selectedPkg?.description || '',
       capacity: Math.max(Number(ticketForm.capacity) || 0, Number(ticketForm.availableQuantity) || 0),
       availableQuantity: Math.max(0, Number(ticketForm.availableQuantity) || 0),
+      ...(generatedInitialBlocks && generatedInitialBlocks.length > 0
+        ? {
+            seatBlocks: generatedInitialBlocks,
+            seatAllocationRules: { allowSplitAcrossBlocks: false, preferExactBlockFit: false },
+          }
+        : {}),
+    };
+
+    const syncedPayload =
+      generatedInitialBlocks && generatedInitialBlocks.length > 0
+        ? syncTicketCountsFromSeatBlocks({ ...basePayload, id: 'temp' })
+        : basePayload;
+
+    const created = createTicket({
+      ...syncedPayload,
+      capacity: syncedPayload.capacity,
+      availableQuantity: syncedPayload.availableQuantity,
     });
     setIsAddingTicket(false);
     setUploadError(null);
+    setInitialSeatBlockPattern('');
     showToast(`Ticket "${created.name}" created and saved.`);
     setTicketForm(createEmptyTicketForm(targetEventId, resolvedEventType));
   };
@@ -1416,8 +1451,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
             { id: 'discounts', label: '11. Marketing & Promos', icon: Tag, badge: discounts.length },
             { id: 'emails', label: '12. Email Dispatch Logs', icon: Mail, badge: emailJobs.length },
             { id: 'audit', label: '13. Audit Security Log', icon: History, badge: auditLogs.length },
-            { id: 'qa_runner', label: '14. QA Lifecycle Audit', icon: Play },
-            { id: 'system', label: '15. Settings & Health', icon: ShieldCheck }
+            { id: 'system', label: '14. Settings & Health', icon: ShieldCheck }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1777,6 +1811,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                           <td className="p-3.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <button
+                                onClick={() => {
+                                  setTicketEventFilter(evt.id);
+                                  const firstEvtTicket = tickets.find((t) => t.eventId === evt.id);
+                                  if (firstEvtTicket) {
+                                    setSeatInventoryTicketId(firstEvtTicket.id);
+                                  }
+                                  setActiveTab('tickets');
+                                  setTicketSubTab('seat_inventory');
+                                }}
+                                title="Configure Seat Blocks & Seat Inventory for this Event"
+                                className="px-2 py-1 bg-[#123B67]/10 hover:bg-[#123B67]/20 text-[#123B67] rounded text-[10px] font-bold uppercase cursor-pointer"
+                              >
+                                Seats
+                              </button>
+                              <button
                                 onClick={() => navigate(`/events/${evt.slug}`)}
                                 title="View Public Event Page"
                                 className="p-1.5 bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#0B1F3A] rounded cursor-pointer"
@@ -1844,7 +1893,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
               </div>
 
               {/* Subtab Switcher */}
-              <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-2">
+              <div className="flex flex-wrap items-center gap-2 border-b border-[#E2E8F0] pb-2">
                 <button
                   onClick={() => setTicketSubTab('catalog')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
@@ -1854,6 +1903,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   }`}
                 >
                   Product Catalog & Stock ({filteredTickets.length})
+                </button>
+                <button
+                  onClick={() => {
+                    if (!seatInventoryTicketId && filteredTickets[0]) {
+                      setSeatInventoryTicketId(filteredTickets[0].id);
+                    }
+                    setTicketSubTab('seat_inventory');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    ticketSubTab === 'seat_inventory'
+                      ? 'bg-[#0B1F3A] text-white shadow-2xs'
+                      : 'bg-white border border-[#E2E8F0] text-[#0B1F3A] hover:bg-[#F5F7FA]'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Seat Inventory Management</span>
                 </button>
                 <button
                   onClick={() => setTicketSubTab('issued_passes')}
@@ -1867,7 +1932,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 </button>
               </div>
 
-              {ticketSubTab === 'catalog' ? (
+              {ticketSubTab === 'seat_inventory' ? (
+                <AdminSeatInventoryManager
+                  events={events}
+                  tickets={tickets}
+                  orders={orders}
+                  selectedEventId={ticketEventFilter}
+                  selectedTicketId={seatInventoryTicketId || filteredTickets[0]?.id || tickets[0]?.id || ''}
+                  onSelectEventId={setTicketEventFilter}
+                  onSelectTicketId={setSeatInventoryTicketId}
+                  onUpdateTicket={updateTicket}
+                  onInspectOrder={(ord) => {
+                    setSelectedOrderDetails(ord);
+                  }}
+                  onNotify={showToast}
+                />
+              ) : ticketSubTab === 'catalog' ? (
                 <>
                   {/* Filters toolbar */}
                   <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4 flex flex-wrap items-center gap-3">
@@ -1979,15 +2059,42 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                 </span>
                               </td>
                               <td className="p-3.5">
-                                <div className="font-mono font-bold text-[#111827]">
-                                  {t.availableQuantity} / {t.capacity}
-                                </div>
-                                <div className="w-24 h-1.5 bg-[#E2E8F0] rounded-full mt-1 overflow-hidden">
-                                  <div
-                                    className="h-full bg-[#15803D]"
-                                    style={{ width: `${Math.min(100, (t.availableQuantity / Math.max(1, t.capacity)) * 100)}%` }}
-                                  />
-                                </div>
+                                {(() => {
+                                  const seatSum = computeTicketSeatSummary(t);
+                                  return (
+                                    <div>
+                                      <div className="font-mono font-bold text-[#111827]">
+                                        {seatSum.availableSeats} / {seatSum.totalSeats}
+                                      </div>
+                                      <div className="w-24 h-1.5 bg-[#E2E8F0] rounded-full mt-1 overflow-hidden">
+                                        <div
+                                          className="h-full bg-[#15803D]"
+                                          style={{
+                                            width: `${Math.min(
+                                              100,
+                                              (seatSum.availableSeats / Math.max(1, seatSum.totalSeats)) * 100
+                                            )}%`,
+                                          }}
+                                        />
+                                      </div>
+                                      <div className="mt-1">
+                                        {hasActiveSeatBlocks(t) ? (
+                                          <span className="inline-block px-1.5 py-0.5 rounded bg-[#0B1F3A]/10 text-[#0B1F3A] font-mono text-[10px] font-bold">
+                                            Blocks: {seatSum.groupBreakdownLabel}
+                                          </span>
+                                        ) : t.isAssignedSeating ? (
+                                          <span className="text-[10px] text-[#64748B]">
+                                            Reserved (No blocks yet)
+                                          </span>
+                                        ) : (
+                                          <span className="text-[10px] text-[#64748B]">
+                                            General Admission
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td className="p-3.5">
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -1998,6 +2105,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                               </td>
                               <td className="p-3.5 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={() => {
+                                      setSeatInventoryTicketId(t.id);
+                                      setTicketSubTab('seat_inventory');
+                                    }}
+                                    title="Configure Seat Blocks & Individual Seats"
+                                    className="px-2.5 py-1 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Layers className="w-3 h-3" />
+                                    <span>Seats</span>
+                                  </button>
                                   <button
                                     onClick={() => setEditingTicket(t)}
                                     title="Full Edit Ticket (All 3 Sections)"
@@ -3201,120 +3319,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-
-          {/* ==========================================
-              QA LIFECYCLE AUDIT RUNNER
-             ========================================== */}
-          {activeTab === 'qa_runner' && (
-            <div className="space-y-6 max-w-6xl">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-sports font-black text-2xl sm:text-3xl text-[#0B1F3A] uppercase tracking-wide">
-                    Automated Booking Lifecycle & Verification Audit
-                  </h2>
-                  <p className="text-xs text-[#64748B] mt-1">
-                    Execute automated integration verification across ticket reservations, Stripe sessions, idempotency, ticket collision prevention, and public enquiry PII redaction.
-                  </p>
-                </div>
-
-                <button
-                  onClick={handleRunAudit}
-                  disabled={isRunningAudit}
-                  className="px-5 py-2.5 bg-[#123B67] hover:bg-[#1D5288] disabled:opacity-50 text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs shrink-0"
-                >
-                  <Play className={`w-4 h-4 ${isRunningAudit ? 'animate-spin' : ''}`} />
-                  <span>{isRunningAudit ? 'Running Test Suites...' : 'Run Functional Audit Suite'}</span>
-                </button>
-              </div>
-
-              {/* Status Header Cards */}
-              {qaAuditReport && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 animate-in fade-in duration-300">
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-2xs">
-                    <span className="text-[10px] text-[#64748B] font-bold uppercase tracking-wider block">Total Tests</span>
-                    <span className="font-sports font-black text-2xl text-[#0B1F3A] mt-1 block">
-                      {qaAuditReport.totalTests}
-                    </span>
-                  </div>
-
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-2xs">
-                    <span className="text-[10px] text-[#64748B] font-bold uppercase tracking-wider block">Passed</span>
-                    <span className="font-sports font-black text-2xl text-[#15803D] mt-1 block flex items-center gap-1.5">
-                      <CheckCircle2 className="w-5 h-5" />
-                      <span>{qaAuditReport.passedCount}</span>
-                    </span>
-                  </div>
-
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-2xs">
-                    <span className="text-[10px] text-[#64748B] font-bold uppercase tracking-wider block">Failed</span>
-                    <span className={`font-sports font-black text-2xl mt-1 block ${qaAuditReport.failedCount > 0 ? 'text-[#B91C1C]' : 'text-[#64748B]'}`}>
-                      {qaAuditReport.failedCount}
-                    </span>
-                  </div>
-
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-2xs">
-                    <span className="text-[10px] text-[#64748B] font-bold uppercase tracking-wider block">Execution Latency</span>
-                    <span className="font-sports font-black text-2xl text-[#0B1F3A] mt-1 block font-mono">
-                      {qaAuditReport.durationMs}ms
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Test Suites Accordion / Cards */}
-              {qaAuditReport ? (
-                <div className="space-y-6">
-                  {qaAuditReport.suites.map((suite) => (
-                    <div key={suite.category} className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
-                      <div className="bg-[#F5F7FA] border-b border-[#E2E8F0] px-5 py-3 flex items-center justify-between">
-                        <span className="font-sports font-black text-sm text-[#0B1F3A] uppercase tracking-wide">
-                          {suite.category}
-                        </span>
-                        <span className="text-xs text-[#15803D] font-bold">
-                          {suite.results.filter((r) => r.status === 'passed').length}/{suite.results.length} PASSED
-                        </span>
-                      </div>
-
-                      <div className="divide-y divide-[#E2E8F0]">
-                        {suite.results.map((test) => (
-                          <div key={test.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F5F7FA]/50 transition-colors">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className={`w-2 h-2 rounded-full ${test.status === 'passed' ? 'bg-[#15803D]' : 'bg-[#B91C1C]'}`} />
-                                <strong className="text-xs text-[#0B1F3A] font-bold">{test.name}</strong>
-                                <span className="font-mono text-[10px] text-[#64748B]">({test.executionTimeMs}ms)</span>
-                              </div>
-                              <p className="text-xs text-[#64748B]">{test.description}</p>
-                              <p className="text-xs text-slate-700 font-mono bg-[#F5F7FA] px-2 py-1 rounded inline-block mt-1">
-                                {test.details}
-                              </p>
-                            </div>
-
-                            <div className="shrink-0 self-start sm:self-auto">
-                              <span className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
-                                test.status === 'passed' ? 'bg-emerald-50 text-[#15803D] border border-emerald-200' : 'bg-red-50 text-red-600 border border-red-200'
-                              }`}>
-                                {test.status === 'passed' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
-                                <span>{test.status}</span>
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-white border-2 border-dashed border-[#E2E8F0] rounded-xl p-8 text-center text-xs text-[#64748B]">
-                  <Play className="w-8 h-8 text-[#123B67] mx-auto mb-2 opacity-60" />
-                  <p className="font-bold text-sm text-[#0B1F3A]">Functional Audit Ready to Run</p>
-                  <p className="mt-1 max-w-md mx-auto">
-                    Click "Run Functional Audit Suite" above to test all 14 lifecycle modules in real time.
-                  </p>
-                </div>
-              )}
             </div>
           )}
 
@@ -5222,6 +5226,73 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     VAT Excluded Preview: Base ${ticketForm.price.toFixed(2)} + {ticketForm.vatRate || 5}% VAT = ${(ticketForm.price * (1 + (ticketForm.vatRate || 5) / 100)).toFixed(2)} Total
                   </p>
                 )}
+
+                {/* Automatic Seat Block Configuration Option inside Create Ticket */}
+                <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-[#0B1F3A] block">
+                        Seating & Automatic Seat Block Allocation
+                      </span>
+                      <span className="text-[11px] text-[#64748B]">
+                        Customers never pick seat numbers manually. Reserved seating tickets automatically allocate contiguous seats from configured seat blocks.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 bg-[#F5F7FA] p-1 rounded-lg border border-[#E2E8F0]">
+                      <button
+                        type="button"
+                        onClick={() => setTicketForm({ ...ticketForm, isAssignedSeating: true })}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          ticketForm.isAssignedSeating
+                            ? 'bg-[#0B1F3A] text-white'
+                            : 'text-[#64748B]'
+                        }`}
+                      >
+                        Reserved Seating
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTicketForm({ ...ticketForm, isAssignedSeating: false })}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          !ticketForm.isAssignedSeating
+                            ? 'bg-[#123B67] text-white'
+                            : 'text-[#64748B]'
+                        }`}
+                      >
+                        General Admission
+                      </button>
+                    </div>
+                  </div>
+
+                  {ticketForm.isAssignedSeating && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                          Initial Seat Block Group Combination (Optional · e.g. 2 + 2 + 4 + 2)
+                        </label>
+                        <input
+                          type="text"
+                          value={initialSeatBlockPattern}
+                          onChange={(e) => setInitialSeatBlockPattern(e.target.value)}
+                          placeholder="e.g. 2 + 2 + 4 + 2 or 4 + 2 + 2 (leave blank to configure later)"
+                          className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-mono font-bold text-[#0B1F3A]"
+                        />
+                      </div>
+                      <div className="flex items-end gap-1.5 flex-wrap">
+                        {['2 + 2 + 4 + 2', '2 + 2 + 2 + 2', '4 + 2 + 2', '6 + 3 + 2'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setInitialSeatBlockPattern(preset)}
+                            className="px-2 py-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded text-[11px] font-mono font-bold text-[#0B1F3A] cursor-pointer"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* SECTION 3 — PACKAGE CONFIGURATION & DYNAMIC CATEGORY-SPECIFIC FIELDS */}

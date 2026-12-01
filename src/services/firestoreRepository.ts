@@ -35,7 +35,15 @@ import {
   AuditLog,
   UserProfile,
   CartItem,
+  AllocatedSeatRecord,
 } from '../types';
+import {
+  allocateAndHoldSeatsOnTicket,
+  confirmAllocatedSeatsOnTicket,
+  hasActiveSeatBlocks,
+  releaseHeldSeatsOnTicket,
+  syncTicketCountsFromSeatBlocks,
+} from './seatAllocationEngine';
 
 export const COLLECTIONS = {
   EVENTS: 'events',
@@ -212,11 +220,93 @@ export async function checkIsAdminDoc(uid: string): Promise<boolean> {
   }
 }
 
+export const BLOCKED_TEST_AND_DUMMY_IDS = new Set<string>([
+  'gp-abu-dhabi-2026',
+  'gp-abudhabi-2026',
+  'gp-hungary-2026',
+  'tkt-hungary-super-gold-3day',
+  't-abu-hill-sun',
+  't-abu-hill-wknd',
+  't-abu-main-sun',
+  't-abu-main-wknd',
+  't-abu-marina-wknd',
+  't-abu-north-sat',
+  't-abu-north-wknd',
+  't-abu-south-wknd',
+  't-abu-suite-north',
+  't-abu-west-wknd',
+  'cat-general-admission',
+  'cat-grandstand',
+  'cat-paddock-club',
+  'cat-vip-hospitality',
+  'conc-yasalam-friday-2026',
+  'conc-yasalam-saturday-2026',
+  'conc-yasalam-sunday-2026',
+  'pkg-yas-marina-views-suite-2026',
+  'pkg-yas-paddock-club-2026',
+  'disc-abu-dhabi-main',
+  'disc-vip-cash',
+  'disc-yas-island',
+  'evt-test-strict',
+  'evt-live-verify',
+  'evt-1',
+  'evt-qa',
+  'tkt-test-strict',
+  'tkt-live-verify',
+  'tkt-yas-main-verify-1795958435019',
+  'qa-north-gs',
+  'qa-block4',
+  'cat-test-strict',
+  'disc-verify10',
+  'VERIFY10',
+  'ord-1795958435090-d0ab',
+  'ord-1795958435117-4300',
+  'ord-1795958435132-3eba',
+  'res-1795958435090-56dc7e',
+  'res-1795958435117-e7464c',
+  'res-1795958435132-8a9a1f',
+]);
+
+export function isTestOrDummyRecord(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const rec = item as Record<string, unknown>;
+  const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+  const eventId = typeof rec.eventId === 'string' ? rec.eventId.trim() : '';
+  const slug = typeof rec.slug === 'string' ? rec.slug.trim().toLowerCase() : '';
+  const name = typeof rec.name === 'string' ? rec.name.trim().toLowerCase() : '';
+  const code = typeof rec.code === 'string' ? rec.code.trim().toUpperCase() : '';
+
+  if (id && BLOCKED_TEST_AND_DUMMY_IDS.has(id)) return true;
+  if (eventId && BLOCKED_TEST_AND_DUMMY_IDS.has(eventId)) return true;
+  if (code && BLOCKED_TEST_AND_DUMMY_IDS.has(code)) return true;
+
+  if (
+    id.includes('test-strict') ||
+    id.includes('live-verify') ||
+    id.includes('tkt-yas-main-verify') ||
+    id.startsWith('qa-') ||
+    eventId.includes('test-strict') ||
+    eventId.includes('live-verify') ||
+    slug === 'test-strict' ||
+    slug === 'live-verify' ||
+    name === 'test strict event' ||
+    name === 'test pass' ||
+    name === 'qa test ticket'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export async function saveDocument<T extends { id: string }>(
   collectionName: string,
   item: T,
   requireAdminAuth = false
 ): Promise<void> {
+  if (isTestOrDummyRecord(item)) {
+    return;
+  }
   const path = `${collectionName}/${item.id}`;
   try {
     if (requireAdminAuth) {
@@ -336,8 +426,10 @@ export async function reserveTicketsTransaction(params: {
   message?: string;
   updatedTickets?: TicketType[];
   ledgerEntries?: InventoryMutation[];
+  updatedReservation?: BookingReservation;
 }> {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const reservationPath = `${COLLECTIONS.RESERVATIONS}/${params.reservation.id}`;
 
   try {
@@ -352,8 +444,13 @@ export async function reserveTicketsTransaction(params: {
       // 1. Read previous active reservation if replacing
       const prevRestoredByTicket = new Map<string, number>();
       let prevResRef: ReturnType<typeof doc> | null = null;
-      if (params.previousReservationId && params.previousReservationId !== params.reservation.id) {
-        const candidateRef = doc(db, COLLECTIONS.RESERVATIONS, params.previousReservationId);
+      const prevResId =
+        params.previousReservationId && params.previousReservationId !== params.reservation.id
+          ? params.previousReservationId
+          : undefined;
+
+      if (prevResId) {
+        const candidateRef = doc(db, COLLECTIONS.RESERVATIONS, prevResId);
         const prevSnap = await tx.get(candidateRef);
         if (prevSnap.exists()) {
           const prevData = prevSnap.data() as BookingReservation;
@@ -387,31 +484,53 @@ export async function reserveTicketsTransaction(params: {
         ticketMap.set(ticketId, { ref: tRef, ticket });
       }
 
-      // 3. Validate live availability for every requested ticket
+      // 3. Release any previous active reservation holds first (in-memory on ticketMap)
+      const workingTickets = new Map<string, { ref: ReturnType<typeof doc>; prevStock: number; ticket: TicketType }>();
+      for (const [ticketId, { ref, ticket }] of ticketMap.entries()) {
+        const prevStock = ticket.availableQuantity;
+        let currentTicket = ticket;
+        const restoredFromPrev = prevRestoredByTicket.get(ticketId) || 0;
+
+        if (prevResId && (restoredFromPrev > 0 || hasActiveSeatBlocks(currentTicket))) {
+          const released = releaseHeldSeatsOnTicket(currentTicket, {
+            reservationId: prevResId,
+            fallbackQuantityToRestore: restoredFromPrev,
+            nowMs,
+          });
+          currentTicket = released.updatedTicket;
+        }
+
+        workingTickets.set(ticketId, { ref, prevStock, ticket: currentTicket });
+      }
+
+      // 4. Allocate and hold seats for every requested ticket
+      const allocatedSeatsByTicket = new Map<string, AllocatedSeatRecord[]>();
       for (const [ticketId, requestedQty] of reqByTicket.entries()) {
-        const entry = ticketMap.get(ticketId);
+        const entry = workingTickets.get(ticketId);
         if (!entry) {
           throw new Error('Selected ticket category is no longer available.');
         }
-        const { ticket } = entry;
-        const restoredFromPrev = prevRestoredByTicket.get(ticketId) || 0;
-        const effectiveAvail = Math.min(ticket.capacity, ticket.availableQuantity + restoredFromPrev);
-        const maxPerOrder = Math.max(1, ticket.maxPerOrder || 8);
 
-        if (requestedQty < 1) {
-          throw new Error('Ticket quantity must be at least 1.');
-        }
-        if (requestedQty > maxPerOrder) {
-          throw new Error(`Maximum ${maxPerOrder} tickets allowed per order for ${ticket.name}.`);
-        }
-        if (requestedQty > effectiveAvail) {
+        const allocRes = allocateAndHoldSeatsOnTicket(entry.ticket, requestedQty, {
+          reservationId: params.reservation.id,
+          reservationReference: params.reservation.reservationReference,
+          expiresAt: params.reservation.expiresAt,
+          customerEmail: params.reservation.customerEmail,
+          nowMs,
+        });
+
+        if (!allocRes.success) {
           throw new Error(
-            `Only ${effectiveAvail} ticket(s) currently remain for ${ticket.name}. Live availability has been refreshed.`
+            allocRes.error ||
+              `Only ${entry.ticket.availableQuantity} ticket(s) currently remain for ${entry.ticket.name}.`
           );
         }
+
+        entry.ticket = allocRes.updatedTicket;
+        allocatedSeatsByTicket.set(ticketId, allocRes.allocatedSeats);
       }
 
-      // 4. Execute atomic writes
+      // 5. Execute atomic writes
       const updatedTickets: TicketType[] = [];
       const ledgerEntries: InventoryMutation[] = [];
 
@@ -419,29 +538,29 @@ export async function reserveTicketsTransaction(params: {
         tx.update(prevResRef, { status: 'released' });
       }
 
-      for (const [ticketId, { ref, ticket }] of ticketMap.entries()) {
-        const restoredQty = prevRestoredByTicket.get(ticketId) || 0;
+      for (const [ticketId, { ref, prevStock, ticket }] of workingTickets.entries()) {
         const heldQty = reqByTicket.get(ticketId) || 0;
-        const netDelta = restoredQty - heldQty;
-        if (netDelta === 0) continue;
+        const restoredQty = prevRestoredByTicket.get(ticketId) || 0;
+        if (heldQty === 0 && restoredQty === 0) continue;
 
-        const prevStock = ticket.availableQuantity;
-        const nextStock = Math.max(0, Math.min(ticket.capacity, prevStock + netDelta));
-        const nextStatus: TicketType['status'] =
-          nextStock <= 0 ? 'sold_out' : nextStock < 30 ? 'low_inventory' : 'available';
+        const updatePayload: Record<string, unknown> = {
+          availableQuantity: ticket.availableQuantity,
+          status: ticket.status,
+          updatedAt: nowIso,
+        };
+        if (hasActiveSeatBlocks(ticket)) {
+          updatePayload.seatBlocks = sanitizeForFirestore(ticket.seatBlocks);
+        }
 
-        tx.update(ref, {
-          availableQuantity: nextStock,
-          status: nextStatus,
-        });
-
-        updatedTickets.push({
-          ...ticket,
-          availableQuantity: nextStock,
-          status: nextStatus,
-        });
+        tx.update(ref, updatePayload);
+        updatedTickets.push(ticket);
 
         if (heldQty > 0) {
+          const allocatedForTkt = allocatedSeatsByTicket.get(ticketId) || [];
+          const seatNote =
+            allocatedForTkt.length > 0
+              ? ` [Auto-allocated ${allocatedForTkt[0].blockName}: seats ${allocatedForTkt.map((s) => s.seatNumber).join(', ')}]`
+              : '';
           const ledgerEntry: InventoryMutation = {
             id: `inv-hold-${Date.now()}-${ticketId}-${Math.random().toString(36).slice(2, 5)}`,
             timestamp: nowIso,
@@ -450,21 +569,42 @@ export async function reserveTicketsTransaction(params: {
             ticketName: ticket.name,
             quantityDelta: -heldQty,
             previousStock: prevStock,
-            newStock: nextStock,
+            newStock: ticket.availableQuantity,
             referenceId: params.reservation.reservationReference,
-            notes: `10-minute Firestore hold for ${params.reservation.reservationReference} (${heldQty} pass(es)).`,
+            notes: `10-minute Firestore hold for ${params.reservation.reservationReference} (${heldQty} pass(es)).${seatNote}`,
           };
           tx.set(doc(db, COLLECTIONS.INVENTORY_LEDGER, ledgerEntry.id), sanitizeForFirestore(ledgerEntry));
           ledgerEntries.push(ledgerEntry);
         }
       }
 
+      // Attach allocatedSeats & allocatedSeatIds to the reservation items
+      const seatOffsetByTicket = new Map<string, number>();
+      const enrichedItems: CartItem[] = params.reservation.items.map((item) => {
+        if (item.isAddon) return item;
+        const allAllocated = allocatedSeatsByTicket.get(item.ticketTypeId) || [];
+        if (allAllocated.length === 0) return item;
+        const offset = seatOffsetByTicket.get(item.ticketTypeId) || 0;
+        const slice = allAllocated.slice(offset, offset + item.quantity);
+        seatOffsetByTicket.set(item.ticketTypeId, offset + item.quantity);
+        return {
+          ...item,
+          allocatedSeats: slice,
+          allocatedSeatIds: slice.map((s) => s.seatId),
+        };
+      });
+
+      const updatedReservation: BookingReservation = {
+        ...params.reservation,
+        items: enrichedItems,
+      };
+
       tx.set(
-        doc(db, COLLECTIONS.RESERVATIONS, params.reservation.id),
-        sanitizeForFirestore(params.reservation)
+        doc(db, COLLECTIONS.RESERVATIONS, updatedReservation.id),
+        sanitizeForFirestore(updatedReservation)
       );
 
-      return { updatedTickets, ledgerEntries };
+      return { updatedTickets, ledgerEntries, updatedReservation };
     });
 
     return { success: true, ...result };
@@ -480,23 +620,27 @@ export async function reserveTicketsTransaction(params: {
     const message = error instanceof Error ? error.message : 'Unable to reserve tickets right now.';
     return {
       success: false,
-      code: message.toLowerCase().includes('only') || message.toLowerCase().includes('insufficient')
-        ? 'INSUFFICIENT_INVENTORY'
-        : 'RESERVATION_ERROR',
+      code:
+        message.toLowerCase().includes('only') ||
+        message.toLowerCase().includes('insufficient') ||
+        message.toLowerCase().includes('cannot allocate')
+          ? 'INSUFFICIENT_INVENTORY'
+          : 'RESERVATION_ERROR',
       message,
     };
   }
 }
 
 /**
- * Idempotently releases an active Firestore reservation and returns stock to the ticket categories.
+ * Idempotently releases an active Firestore reservation and returns stock & held seat blocks to available status.
  */
 export async function releaseReservationTransaction(
   reservationId: string,
   reason: 'expired' | 'released'
 ): Promise<boolean> {
   if (!reservationId) return false;
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
 
   try {
     return await runTransaction(db, async (tx) => {
@@ -508,9 +652,14 @@ export async function releaseReservationTransaction(
       if (resData.status !== 'active') return false; // Idempotent guard
 
       const qtyByTicket = new Map<string, number>();
+      const seatIdsByTicket = new Map<string, string[]>();
       for (const item of resData.items || []) {
         if (item.isAddon) continue;
         qtyByTicket.set(item.ticketTypeId, (qtyByTicket.get(item.ticketTypeId) || 0) + item.quantity);
+        if (Array.isArray(item.allocatedSeatIds) && item.allocatedSeatIds.length > 0) {
+          const existing = seatIdsByTicket.get(item.ticketTypeId) || [];
+          seatIdsByTicket.set(item.ticketTypeId, [...existing, ...item.allocatedSeatIds]);
+        }
       }
 
       const ticketDocs: Array<{ ref: ReturnType<typeof doc>; ticket: TicketType; qty: number }> = [];
@@ -528,14 +677,24 @@ export async function releaseReservationTransaction(
 
       for (const { ref, ticket, qty } of ticketDocs) {
         const prevStock = ticket.availableQuantity;
-        const newStock = Math.min(ticket.capacity, prevStock + qty);
-        const nextStatus: TicketType['status'] =
-          newStock <= 0 ? 'sold_out' : newStock < 30 ? 'low_inventory' : 'available';
-
-        tx.update(ref, {
-          availableQuantity: newStock,
-          status: nextStatus,
+        const released = releaseHeldSeatsOnTicket(ticket, {
+          reservationId,
+          seatIds: seatIdsByTicket.get(ticket.id),
+          fallbackQuantityToRestore: qty,
+          nowMs,
         });
+        const nextTicket = released.updatedTicket;
+
+        const updatePayload: Record<string, unknown> = {
+          availableQuantity: nextTicket.availableQuantity,
+          status: nextTicket.status,
+          updatedAt: nowIso,
+        };
+        if (hasActiveSeatBlocks(nextTicket)) {
+          updatePayload.seatBlocks = sanitizeForFirestore(nextTicket.seatBlocks);
+        }
+
+        tx.update(ref, updatePayload);
 
         const ledgerEntry: InventoryMutation = {
           id: `inv-rel-${Date.now()}-${ticket.id}-${Math.random().toString(36).slice(2, 5)}`,
@@ -545,7 +704,7 @@ export async function releaseReservationTransaction(
           ticketName: ticket.name,
           quantityDelta: qty,
           previousStock: prevStock,
-          newStock,
+          newStock: nextTicket.availableQuantity,
           referenceId: resData.reservationReference,
           notes: `Firestore reservation ${reason}: restored +${qty} pass(es).`,
         };
@@ -562,8 +721,8 @@ export async function releaseReservationTransaction(
 }
 
 /**
- * Atomically persists a confirmed order, finalizes any active reservation (without double-deducting stock),
- * or deducts stock directly if no hold was active, increments promo usage, and logs email + audit trail.
+ * Atomically persists a confirmed order, finalizes any active reservation (converting held seat blocks to sold),
+ * or allocates & deducts stock directly if no hold was active, increments promo usage, and logs email + audit trail.
  */
 export async function completeOrderTransaction(params: {
   order: Order;
@@ -573,13 +732,15 @@ export async function completeOrderTransaction(params: {
   emailJob: EmailJob;
   auditLog: AuditLog;
 }): Promise<void> {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const orderPath = `${COLLECTIONS.ORDERS}/${params.order.id}`;
 
   try {
     await runTransaction(db, async (tx) => {
       // 1. Check active reservation if provided
       const heldByTicket = new Map<string, number>();
+      const heldSeatIdsByTicket = new Map<string, string[]>();
       let activeResRef: ReturnType<typeof doc> | null = null;
       let activeResRefCode = '';
 
@@ -597,16 +758,25 @@ export async function completeOrderTransaction(params: {
                 item.ticketTypeId,
                 (heldByTicket.get(item.ticketTypeId) || 0) + item.quantity
               );
+              if (Array.isArray(item.allocatedSeatIds) && item.allocatedSeatIds.length > 0) {
+                const prevIds = heldSeatIdsByTicket.get(item.ticketTypeId) || [];
+                heldSeatIdsByTicket.set(item.ticketTypeId, [...prevIds, ...item.allocatedSeatIds]);
+              }
             }
           }
         }
       }
 
-      // 2. Verify & prepare any non-held ticket deductions
+      // 2. Verify & prepare ticket confirmations/deductions
       const reqByTicket = new Map<string, number>();
       for (const item of params.cartItems) {
         if (item.isAddon) continue;
         reqByTicket.set(item.ticketTypeId, (reqByTicket.get(item.ticketTypeId) || 0) + item.quantity);
+        if (Array.isArray(item.allocatedSeatIds) && item.allocatedSeatIds.length > 0) {
+          const prevIds = heldSeatIdsByTicket.get(item.ticketTypeId) || [];
+          const merged = Array.from(new Set([...prevIds, ...item.allocatedSeatIds]));
+          heldSeatIdsByTicket.set(item.ticketTypeId, merged);
+        }
       }
 
       const deductions: Array<{
@@ -623,7 +793,7 @@ export async function completeOrderTransaction(params: {
         const tSnap = await tx.get(tRef);
         if (tSnap.exists()) {
           const ticket = { ...(tSnap.data() as TicketType), id: tSnap.id };
-          if (remainingToDeduct > 0 && ticket.availableQuantity < remainingToDeduct) {
+          if (!hasActiveSeatBlocks(ticket) && remainingToDeduct > 0 && ticket.availableQuantity < remainingToDeduct) {
             throw new Error(
               `Insufficient live inventory remaining for ${ticket.name}. Only ${ticket.availableQuantity} available.`
             );
@@ -650,32 +820,67 @@ export async function completeOrderTransaction(params: {
       // 4. Write all mutations atomically
       for (const { ref, ticket, deductQty, totalQty } of deductions) {
         const prevStock = ticket.availableQuantity;
-        const nextStock = deductQty > 0 ? Math.max(0, prevStock - deductQty) : prevStock;
-        if (deductQty > 0) {
-          const nextStatus: TicketType['status'] =
-            nextStock <= 0 ? 'sold_out' : nextStock < 30 ? 'low_inventory' : 'available';
-          tx.update(ref, {
-            availableQuantity: nextStock,
-            status: nextStatus,
-          });
-        }
 
-        const ledgerEntry: InventoryMutation = {
-          id: `inv-conf-${Date.now()}-${ticket.id}-${Math.random().toString(36).slice(2, 5)}`,
-          timestamp: nowIso,
-          type: 'PAYMENT_CONFIRMED_DEDUCTED',
-          ticketTypeId: ticket.id,
-          ticketName: ticket.name,
-          quantityDelta: -deductQty,
-          previousStock: prevStock,
-          newStock: nextStock,
-          referenceId: params.order.id,
-          notes:
-            deductQty === 0
-              ? `Confirmed order #${params.order.orderNumber} from active hold ${activeResRefCode} (${totalQty} pass(es), already held).`
-              : `Confirmed order #${params.order.orderNumber}. Deducted ${deductQty} pass(es).`,
-        };
-        tx.set(doc(db, COLLECTIONS.INVENTORY_LEDGER, ledgerEntry.id), sanitizeForFirestore(ledgerEntry));
+        if (hasActiveSeatBlocks(ticket)) {
+          const confirmed = confirmAllocatedSeatsOnTicket(ticket, {
+            reservationId: params.activeReservationId,
+            seatIds: heldSeatIdsByTicket.get(ticket.id),
+            quantity: totalQty,
+            orderId: params.order.id,
+            orderNumber: params.order.orderNumber,
+            customerEmail: params.order.customerEmail,
+            nowMs,
+          });
+          const nextTicket = confirmed.updatedTicket;
+          tx.update(ref, {
+            availableQuantity: nextTicket.availableQuantity,
+            status: nextTicket.status,
+            seatBlocks: sanitizeForFirestore(nextTicket.seatBlocks),
+            updatedAt: nowIso,
+          });
+
+          const ledgerEntry: InventoryMutation = {
+            id: `inv-conf-${Date.now()}-${ticket.id}-${Math.random().toString(36).slice(2, 5)}`,
+            timestamp: nowIso,
+            type: 'PAYMENT_CONFIRMED_DEDUCTED',
+            ticketTypeId: ticket.id,
+            ticketName: ticket.name,
+            quantityDelta: -(prevStock - nextTicket.availableQuantity),
+            previousStock: prevStock,
+            newStock: nextTicket.availableQuantity,
+            referenceId: params.order.id,
+            notes: `Confirmed order #${params.order.orderNumber} (${totalQty} allocated seat(s): ${confirmed.confirmedSeats.map((s) => `${s.blockName} #${s.seatNumber}`).join(', ')}).`,
+          };
+          tx.set(doc(db, COLLECTIONS.INVENTORY_LEDGER, ledgerEntry.id), sanitizeForFirestore(ledgerEntry));
+        } else {
+          const nextStock = deductQty > 0 ? Math.max(0, prevStock - deductQty) : prevStock;
+          if (deductQty > 0) {
+            const nextStatus: TicketType['status'] =
+              nextStock <= 0 ? 'sold_out' : nextStock < 30 ? 'low_inventory' : 'available';
+            tx.update(ref, {
+              availableQuantity: nextStock,
+              status: nextStatus,
+              updatedAt: nowIso,
+            });
+          }
+
+          const ledgerEntry: InventoryMutation = {
+            id: `inv-conf-${Date.now()}-${ticket.id}-${Math.random().toString(36).slice(2, 5)}`,
+            timestamp: nowIso,
+            type: 'PAYMENT_CONFIRMED_DEDUCTED',
+            ticketTypeId: ticket.id,
+            ticketName: ticket.name,
+            quantityDelta: -deductQty,
+            previousStock: prevStock,
+            newStock: nextStock,
+            referenceId: params.order.id,
+            notes:
+              deductQty === 0
+                ? `Confirmed order #${params.order.orderNumber} from active hold ${activeResRefCode} (${totalQty} pass(es), already held).`
+                : `Confirmed order #${params.order.orderNumber}. Deducted ${deductQty} pass(es).`,
+          };
+          tx.set(doc(db, COLLECTIONS.INVENTORY_LEDGER, ledgerEntry.id), sanitizeForFirestore(ledgerEntry));
+        }
       }
 
       if (activeResRef) {
@@ -698,7 +903,8 @@ export async function completeOrderTransaction(params: {
   }
 }
 
-export function normalizeTicketForFirestore(ticket: TicketType): TicketType & { updatedAt: string } {
+export function normalizeTicketForFirestore(rawTicket: TicketType): TicketType & { updatedAt: string } {
+  const ticket = syncTicketCountsFromSeatBlocks(rawTicket);
   const rawAvail = Number(ticket.availableQuantity);
   const cleanAvail = Number.isFinite(rawAvail) ? Math.max(0, Math.min(500000, Math.round(rawAvail))) : 0;
   const rawCap = Number(ticket.capacity);
@@ -801,6 +1007,8 @@ export function normalizeTicketForFirestore(ticket: TicketType): TicketType & { 
             .slice(0, 30),
         }
       : {}),
+    ...(Array.isArray(ticket.seatBlocks) ? { seatBlocks: ticket.seatBlocks } : {}),
+    ...(ticket.seatAllocationRules ? { seatAllocationRules: ticket.seatAllocationRules } : {}),
     updatedAt: new Date().toISOString(),
   };
 }

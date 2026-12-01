@@ -168,7 +168,6 @@ export default function App() {
         | 'discounts'
         | 'emails'
         | 'audit'
-        | 'qa_runner'
         | 'system' = 'dashboard';
       let initialOrderId: string | undefined = undefined;
 

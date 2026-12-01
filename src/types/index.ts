@@ -201,6 +201,81 @@ export interface CustomTicketAttribute {
   value: string;
 }
 
+export type SeatInventoryStatus = 'available' | 'held' | 'sold' | 'disabled';
+
+export interface SeatInventoryItem {
+  id: string;
+  blockId: string;
+  blockName: string;
+  grandstand: string;
+  section: string;
+  row?: string;
+  seatNumber: string;
+  numericSeat?: number;
+  sequenceIndex: number;
+  status: SeatInventoryStatus;
+  reservationId?: string;
+  reservationReference?: string;
+  holdExpiresAt?: string;
+  orderId?: string;
+  orderNumber?: string;
+  customerEmail?: string;
+  allocatedAt?: string;
+}
+
+export interface SeatBlock {
+  id: string;
+  name: string;
+  grandstand: string;
+  section: string;
+  row?: string;
+  displayOrder: number;
+  seats: SeatInventoryItem[];
+}
+
+export interface SeatAllocationRules {
+  /** When false (default), requested seats must fit contiguously inside a single block. */
+  allowSplitAcrossBlocks: boolean;
+  /** Optional preference to pick exact-size contiguous blocks before larger blocks. */
+  preferExactBlockFit?: boolean;
+}
+
+export interface AllocatedSeatRecord {
+  seatId: string;
+  blockId: string;
+  blockName: string;
+  grandstand: string;
+  section: string;
+  row?: string;
+  seatNumber: string;
+}
+
+export interface TicketSeatAvailabilitySummary {
+  hasConfiguredSeatBlocks: boolean;
+  isGeneralAdmission: boolean;
+  totalSeats: number;
+  availableSeats: number;
+  heldSeats: number;
+  soldSeats: number;
+  disabledSeats: number;
+  availableGroupSizes: number[];
+  groupBreakdownLabel: string;
+  maxTogetherQuantity: number;
+  maxAllocatableQuantity: number;
+  validQuantities: number[];
+  togetherQuantities: number[];
+  sectionBreakdown: {
+    section: string;
+    grandstand: string;
+    total: number;
+    available: number;
+    held: number;
+    sold: number;
+    disabled: number;
+    groupSizes: number[];
+  }[];
+}
+
 export interface TicketType {
   id: string;
   eventId: string;
@@ -248,6 +323,9 @@ export interface TicketType {
   festivalDetails?: FestivalTicketDetails;
   sportsDetails?: SportsTicketDetails;
   customAttributes?: CustomTicketAttribute[];
+  // Admin-Managed Seat Blocks & Automatic Allocation Rules
+  seatBlocks?: SeatBlock[];
+  seatAllocationRules?: SeatAllocationRules;
   updatedAt?: string;
 }
 
@@ -307,6 +385,9 @@ export interface CartItem {
     row: string;
     seatNumber: number;
   };
+  /** Internal record of automatically allocated seat IDs (never manually selected by customer) */
+  allocatedSeatIds?: string[];
+  allocatedSeats?: AllocatedSeatRecord[];
   unitPrice: number;
   fee: number;
   quantity: number;

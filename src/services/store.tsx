@@ -19,7 +19,17 @@ import {
   BookingReservation,
   GuestOrderRef,
   DEFAULT_RACE_DAY_OPTIONS,
+  AllocatedSeatRecord,
 } from '../types';
+import {
+  allocateAndHoldSeatsOnTicket,
+  confirmAllocatedSeatsOnTicket,
+  findBestSeatAllocation,
+  hasActiveSeatBlocks,
+  releaseHeldSeatsOnTicket,
+  releaseSoldSeatsOnTicketForRefund,
+  syncTicketCountsFromSeatBlocks,
+} from './seatAllocationEngine';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -33,10 +43,11 @@ import {
 import {
   auth,
   googleProvider,
-  testFirestoreConnection,
 } from '../firebase';
 import {
   COLLECTIONS,
+  BLOCKED_TEST_AND_DUMMY_IDS,
+  isTestOrDummyRecord,
   subscribeToCollection,
   subscribeToRaceDayOptions,
   fetchCollectionOnce,
@@ -341,33 +352,7 @@ const STORAGE_KEYS = {
   DELETED_IDS: 'mastrotickets_ad_deleted_ids_v1',
 };
 
-const DUMMY_SEED_IDS = new Set<string>([
-  'gp-abu-dhabi-2026',
-  'gp-hungary-2026',
-  'tkt-hungary-super-gold-3day',
-  't-abu-hill-sun',
-  't-abu-hill-wknd',
-  't-abu-main-sun',
-  't-abu-main-wknd',
-  't-abu-marina-wknd',
-  't-abu-north-sat',
-  't-abu-north-wknd',
-  't-abu-south-wknd',
-  't-abu-suite-north',
-  't-abu-west-wknd',
-  'cat-general-admission',
-  'cat-grandstand',
-  'cat-paddock-club',
-  'cat-vip-hospitality',
-  'conc-yasalam-friday-2026',
-  'conc-yasalam-saturday-2026',
-  'conc-yasalam-sunday-2026',
-  'pkg-yas-marina-views-suite-2026',
-  'pkg-yas-paddock-club-2026',
-  'disc-abu-dhabi-main',
-  'disc-vip-cash',
-  'disc-yas-island',
-]);
+const DUMMY_SEED_IDS = BLOCKED_TEST_AND_DUMMY_IDS;
 
 if (typeof window !== 'undefined') {
   try {
@@ -438,6 +423,7 @@ const readStoredList = <T,>(key: string): T[] => {
     const parsed = JSON.parse(saved);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item) => {
+      if (isTestOrDummyRecord(item)) return false;
       const id = (item as { id?: string })?.id;
       return !id || !DUMMY_SEED_IDS.has(id);
     });
@@ -474,12 +460,6 @@ const unmarkIdDeletedInStorage = (id: string): Set<string> => {
   return current;
 };
 
-/**
- * Merges remote Firestore documents with the localStorage cache so that:
- * 1. Remote Firestore documents are always reflected.
- * 2. Locally created/edited documents that haven't yet completed syncing to Firestore are NEVER lost.
- * 3. Documents explicitly deleted by the admin or known dummy seed IDs are filtered out.
- */
 function mergeFirestoreWithLocalCache<T extends { id: string }>(
   remoteItems: T[],
   localItems: T[],
@@ -487,7 +467,7 @@ function mergeFirestoreWithLocalCache<T extends { id: string }>(
 ): { merged: T[]; missingInRemote: T[] } {
   const remoteMap = new Map<string, T>();
   for (const r of remoteItems) {
-    if (r && r.id && !deletedIds.has(r.id) && !DUMMY_SEED_IDS.has(r.id)) {
+    if (r && r.id && !deletedIds.has(r.id) && !DUMMY_SEED_IDS.has(r.id) && !isTestOrDummyRecord(r)) {
       remoteMap.set(r.id, r);
     }
   }
@@ -496,7 +476,7 @@ function mergeFirestoreWithLocalCache<T extends { id: string }>(
   const mergedMap = new Map<string, T>(remoteMap);
 
   for (const local of localItems) {
-    if (!local || !local.id || deletedIds.has(local.id) || DUMMY_SEED_IDS.has(local.id)) continue;
+    if (!local || !local.id || deletedIds.has(local.id) || DUMMY_SEED_IDS.has(local.id) || isTestOrDummyRecord(local)) continue;
     if (!remoteMap.has(local.id)) {
       mergedMap.set(local.id, local);
       missingInRemote.push(local);
@@ -514,31 +494,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [events, setEvents] = useState<GrandPrixEvent[]>(() =>
     readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS).filter(
-      (e) => !deletedIdsRef.current.has(e.id) && !DUMMY_SEED_IDS.has(e.id)
+      (e) => !deletedIdsRef.current.has(e.id) && !DUMMY_SEED_IDS.has(e.id) && !isTestOrDummyRecord(e)
     )
   );
 
   const [tickets, setTickets] = useState<TicketType[]>(() =>
     readStoredList<TicketType>(STORAGE_KEYS.TICKETS).filter(
-      (t) => !deletedIdsRef.current.has(t.id) && !DUMMY_SEED_IDS.has(t.id)
+      (t) => !deletedIdsRef.current.has(t.id) && !DUMMY_SEED_IDS.has(t.id) && !isTestOrDummyRecord(t)
     )
   );
 
   const [categories, setCategories] = useState<EventCategory[]>(() =>
     readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES).filter(
-      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id)
+      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id) && !isTestOrDummyRecord(c)
     )
   );
 
   const [heroBanners, setHeroBanners] = useState<HeroBanner[]>(() =>
     readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS).filter(
-      (b) => !deletedIdsRef.current.has(b.id)
+      (b) => !deletedIdsRef.current.has(b.id) && !isTestOrDummyRecord(b)
     )
   );
 
   const [ticketPackages, setTicketPackages] = useState<TicketPackage[]>(() =>
     readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES).filter(
-      (p) => !deletedIdsRef.current.has(p.id)
+      (p) => !deletedIdsRef.current.has(p.id) && !isTestOrDummyRecord(p)
     )
   );
 
@@ -567,22 +547,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [concerts, setConcerts] = useState<Concert[]>(() =>
     readStoredList<Concert>(STORAGE_KEYS.CONCERTS).filter(
-      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id)
+      (c) => !deletedIdsRef.current.has(c.id) && !DUMMY_SEED_IDS.has(c.id) && !isTestOrDummyRecord(c)
     )
   );
   const [premiumPackages, setPremiumPackages] = useState<PremiumPackage[]>(() =>
     readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES).filter(
-      (p) => !deletedIdsRef.current.has(p.id) && !DUMMY_SEED_IDS.has(p.id)
+      (p) => !deletedIdsRef.current.has(p.id) && !DUMMY_SEED_IDS.has(p.id) && !isTestOrDummyRecord(p)
     )
   );
-  const [orders, setOrders] = useState<Order[]>(() => readStoredList<Order>(STORAGE_KEYS.ORDERS));
+  const [orders, setOrders] = useState<Order[]>(() =>
+    readStoredList<Order>(STORAGE_KEYS.ORDERS).filter((o) => !isTestOrDummyRecord(o))
+  );
   const [discounts, setDiscounts] = useState<DiscountCode[]>(() =>
-    readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS).filter((d) => !deletedIdsRef.current.has(d.id))
+    readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS).filter(
+      (d) => !deletedIdsRef.current.has(d.id) && !isTestOrDummyRecord(d)
+    )
   );
   const [emailJobs, setEmailJobs] = useState<EmailJob[]>(() => readStoredList<EmailJob>(STORAGE_KEYS.EMAIL_JOBS));
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => readStoredList<AuditLog>(STORAGE_KEYS.AUDIT_LOGS));
   const [inventoryLedger, setInventoryLedger] = useState<InventoryMutation[]>(() => readStoredList<InventoryMutation>(STORAGE_KEYS.LEDGER));
-  const [reservations, setReservations] = useState<BookingReservation[]>(() => readStoredList<BookingReservation>(STORAGE_KEYS.RESERVATIONS));
+  const [reservations, setReservations] = useState<BookingReservation[]>(() =>
+    readStoredList<BookingReservation>(STORAGE_KEYS.RESERVATIONS).filter((r) => !isTestOrDummyRecord(r))
+  );
 
   const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [firebaseAuthEmail, setFirebaseAuthEmail] = useState<string | null>(null);
@@ -592,7 +578,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [lastFirestoreSyncAt, setLastFirestoreSyncAt] = useState<string | null>(null);
 
   const syncedUserProfileUidRef = React.useRef<string | null>(null);
-  const backfilledIdsRef = React.useRef<Set<string>>(new Set());
 
   const persistFireAndForget = (promise: Promise<unknown>, label: string) => {
     promise
@@ -614,7 +599,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   };
 
-  // Explicit full-catalog + orders sync from LocalStorage Cache -> Firestore
+  // Explicit manual catalog + orders sync from LocalStorage Cache -> Firestore (never called automatically)
   const syncAllDataToFirestore = async (): Promise<{
     success: boolean;
     syncedCount: number;
@@ -626,30 +611,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await ensureAdminFirebaseSession();
 
       const currentEvents = readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS).filter(
-        (e) => !deletedIdsRef.current.has(e.id)
+        (e) => !deletedIdsRef.current.has(e.id) && !isTestOrDummyRecord(e)
       );
       const currentCategories = readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES).filter(
-        (c) => !deletedIdsRef.current.has(c.id)
+        (c) => !deletedIdsRef.current.has(c.id) && !isTestOrDummyRecord(c)
       );
       const currentHeroBanners = readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS).filter(
-        (b) => !deletedIdsRef.current.has(b.id)
+        (b) => !deletedIdsRef.current.has(b.id) && !isTestOrDummyRecord(b)
       );
       const currentTicketPackages = readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES).filter(
-        (p) => !deletedIdsRef.current.has(p.id)
+        (p) => !deletedIdsRef.current.has(p.id) && !isTestOrDummyRecord(p)
       );
       const currentTickets = readStoredList<TicketType>(STORAGE_KEYS.TICKETS).filter(
-        (t) => !deletedIdsRef.current.has(t.id)
+        (t) => !deletedIdsRef.current.has(t.id) && !isTestOrDummyRecord(t)
       );
       const currentDiscounts = readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS).filter(
-        (d) => !deletedIdsRef.current.has(d.id)
+        (d) => !deletedIdsRef.current.has(d.id) && !isTestOrDummyRecord(d)
       );
       const currentConcerts = readStoredList<Concert>(STORAGE_KEYS.CONCERTS).filter(
-        (c) => !deletedIdsRef.current.has(c.id)
+        (c) => !deletedIdsRef.current.has(c.id) && !isTestOrDummyRecord(c)
       );
       const currentPackages = readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES).filter(
-        (p) => !deletedIdsRef.current.has(p.id)
+        (p) => !deletedIdsRef.current.has(p.id) && !isTestOrDummyRecord(p)
       );
-      const currentOrders = readStoredList<Order>(STORAGE_KEYS.ORDERS);
+      const currentOrders = readStoredList<Order>(STORAGE_KEYS.ORDERS).filter(
+        (o) => !isTestOrDummyRecord(o)
+      );
       const currentRaceDays = readStoredList<string>(STORAGE_KEYS.RACE_DAY_OPTIONS);
 
       for (const ev of currentEvents) {
@@ -699,7 +686,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         success: true,
         syncedCount,
-        message: `Successfully synced ${syncedCount} record(s) from LocalStorage cache to Cloud Firestore.`,
+        message: `Successfully synced ${syncedCount} record(s) to Cloud Firestore.`,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -718,11 +705,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsSyncingFirestore(false);
     }
   };
-
-  // Verify Firestore connectivity on mount
-  useEffect(() => {
-    void testFirestoreConnection();
-  }, []);
 
   // Sync Firebase Auth state (Google + Email/Password)
   useEffect(() => {
@@ -766,11 +748,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       setCurrentUser(syncedProfile);
 
-      if (hasAdminRole) {
-        // Automatically flush any unsynced localStorage items to Firestore when admin session activates
-        void syncAllDataToFirestore();
-      }
-
       if (permissionDenied) {
         setFirestoreSyncError(
           'Firestore profile sync blocked: Publish firestore.rules in Firebase Console → mastro-tickets → Firestore Database → Rules.'
@@ -793,35 +770,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsubscribe();
   }, []);
 
-  // Real-time Firestore subscriptions for public storefront catalog (with non-destructive LocalStorage Cache Merge + Auto-Backfill)
+  // Real-time Firestore subscriptions for public storefront catalog (Firestore is authoritative; never auto-recreates deleted or test items)
   useEffect(() => {
     const unsubs = [
       subscribeToCollection<GrandPrixEvent>(
         COLLECTIONS.EVENTS,
         (remoteItems) => {
           remoteItems.forEach((e) => {
-            if (DUMMY_SEED_IDS.has(e.id)) {
+            if (DUMMY_SEED_IDS.has(e.id) || isTestOrDummyRecord(e)) {
               void removeDocument(COLLECTIONS.EVENTS, e.id);
             }
           });
-          const cleanRemote = remoteItems.filter((e) => !DUMMY_SEED_IDS.has(e.id));
-          setEvents((prevLocal) => {
-            const storedLocal = readStoredList<GrandPrixEvent>(STORAGE_KEYS.EVENTS);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.EVENTS, merged);
-            missingInRemote.forEach((ev) => {
-              if (!backfilledIdsRef.current.has(`ev:${ev.id}`)) {
-                backfilledIdsRef.current.add(`ev:${ev.id}`);
-                persistFireAndForget(saveEventDoc(ev), `backfillEvent:${ev.id}`);
-              }
-            });
-            return merged;
-          });
+          const cleanRemote = remoteItems.filter(
+            (e) => !DUMMY_SEED_IDS.has(e.id) && !isTestOrDummyRecord(e) && !deletedIdsRef.current.has(e.id)
+          );
+          setEvents(cleanRemote);
+          writeStoredList(STORAGE_KEYS.EVENTS, cleanRemote);
           setLastFirestoreSyncAt(new Date().toISOString());
           setFirestoreSyncError(null);
         },
@@ -830,75 +794,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subscribeToCollection<HeroBanner>(
         COLLECTIONS.HERO_BANNERS,
         (remoteItems) => {
-          setHeroBanners((prevLocal) => {
-            const storedLocal = readStoredList<HeroBanner>(STORAGE_KEYS.HERO_BANNERS);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              remoteItems,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            const sorted = merged.sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
-            writeStoredList(STORAGE_KEYS.HERO_BANNERS, sorted);
-            missingInRemote.forEach((banner) => {
-              if (!backfilledIdsRef.current.has(`hb:${banner.id}`)) {
-                backfilledIdsRef.current.add(`hb:${banner.id}`);
-                persistFireAndForget(saveHeroBannerDoc(banner), `backfillHeroBanner:${banner.id}`);
-              }
-            });
-            return sorted;
+          remoteItems.forEach((b) => {
+            if (isTestOrDummyRecord(b)) {
+              void removeDocument(COLLECTIONS.HERO_BANNERS, b.id);
+            }
           });
+          const cleanRemote = remoteItems
+            .filter((b) => !isTestOrDummyRecord(b) && !deletedIdsRef.current.has(b.id))
+            .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+          setHeroBanners(cleanRemote);
+          writeStoredList(STORAGE_KEYS.HERO_BANNERS, cleanRemote);
         }
       ),
       subscribeToCollection<TicketPackage>(
         COLLECTIONS.TICKET_PACKAGES,
         (remoteItems) => {
-          setTicketPackages((prevLocal) => {
-            const storedLocal = readStoredList<TicketPackage>(STORAGE_KEYS.TICKET_PACKAGES);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              remoteItems,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            const sorted = merged.sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
-            writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, sorted);
-            missingInRemote.forEach((pkg) => {
-              if (!backfilledIdsRef.current.has(`tpkg:${pkg.id}`)) {
-                backfilledIdsRef.current.add(`tpkg:${pkg.id}`);
-                persistFireAndForget(saveTicketPackageDoc(pkg), `backfillTicketPackage:${pkg.id}`);
-              }
-            });
-            return sorted;
+          remoteItems.forEach((p) => {
+            if (isTestOrDummyRecord(p)) {
+              void removeDocument(COLLECTIONS.TICKET_PACKAGES, p.id);
+            }
           });
+          const cleanRemote = remoteItems
+            .filter((p) => !isTestOrDummyRecord(p) && !deletedIdsRef.current.has(p.id))
+            .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+          setTicketPackages(cleanRemote);
+          writeStoredList(STORAGE_KEYS.TICKET_PACKAGES, cleanRemote);
         }
       ),
       subscribeToCollection<TicketType>(
         COLLECTIONS.TICKETS,
         (remoteItems) => {
           remoteItems.forEach((t) => {
-            if (DUMMY_SEED_IDS.has(t.id)) {
+            if (DUMMY_SEED_IDS.has(t.id) || isTestOrDummyRecord(t)) {
               void removeDocument(COLLECTIONS.TICKETS, t.id);
             }
           });
-          const cleanRemote = remoteItems.filter((t) => !DUMMY_SEED_IDS.has(t.id));
-          setTickets((prevLocal) => {
-            const storedLocal = readStoredList<TicketType>(STORAGE_KEYS.TICKETS);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.TICKETS, merged);
-            missingInRemote.forEach((tkt) => {
-              if (!backfilledIdsRef.current.has(`tkt:${tkt.id}`)) {
-                backfilledIdsRef.current.add(`tkt:${tkt.id}`);
-                persistFireAndForget(saveTicketDoc(tkt), `backfillTicket:${tkt.id}`);
-              }
-            });
-            return merged;
-          });
+          const cleanRemote = remoteItems.filter(
+            (t) => !DUMMY_SEED_IDS.has(t.id) && !isTestOrDummyRecord(t) && !deletedIdsRef.current.has(t.id)
+          );
+          setTickets(cleanRemote);
+          writeStoredList(STORAGE_KEYS.TICKETS, cleanRemote);
           setLastFirestoreSyncAt(new Date().toISOString());
         },
         (msg) => setFirestoreSyncError(msg)
@@ -907,40 +842,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         COLLECTIONS.CATEGORIES,
         (remoteItems) => {
           remoteItems.forEach((c) => {
-            if (DUMMY_SEED_IDS.has(c.id)) {
+            if (DUMMY_SEED_IDS.has(c.id) || isTestOrDummyRecord(c)) {
               void removeDocument(COLLECTIONS.CATEGORIES, c.id);
             }
           });
-          const cleanRemote = remoteItems.filter((c) => !DUMMY_SEED_IDS.has(c.id));
-          setCategories((prevLocal) => {
-            const storedLocal = readStoredList<EventCategory>(STORAGE_KEYS.CATEGORIES);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.CATEGORIES, merged);
-            missingInRemote.forEach((cat) => {
-              if (!backfilledIdsRef.current.has(`cat:${cat.id}`)) {
-                backfilledIdsRef.current.add(`cat:${cat.id}`);
-                persistFireAndForget(saveCategoryDoc(cat), `backfillCategory:${cat.id}`);
-              }
+          const cleanRemote = remoteItems.filter(
+            (c) => !DUMMY_SEED_IDS.has(c.id) && !isTestOrDummyRecord(c) && !deletedIdsRef.current.has(c.id)
+          );
+          setCategories(cleanRemote);
+          writeStoredList(STORAGE_KEYS.CATEGORIES, cleanRemote);
+          const fromCats = cleanRemote.flatMap((c) =>
+            Array.isArray(c.raceDayOptions)
+              ? c.raceDayOptions.map((o) => (typeof o === 'string' ? o.trim() : '')).filter(Boolean)
+              : []
+          );
+          if (fromCats.length > 0) {
+            setRaceDayOptions((prev) => {
+              const next = Array.from(new Set([...prev, ...fromCats]));
+              writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
+              return next;
             });
-            const fromCats = merged.flatMap((c) =>
-              Array.isArray(c.raceDayOptions)
-                ? c.raceDayOptions.map((o) => (typeof o === 'string' ? o.trim() : '')).filter(Boolean)
-                : []
-            );
-            if (fromCats.length > 0) {
-              setRaceDayOptions((prev) => {
-                const next = Array.from(new Set([...prev, ...fromCats]));
-                writeStoredList(STORAGE_KEYS.RACE_DAY_OPTIONS, next);
-                return next;
-              });
-            }
-            return merged;
-          });
+          }
         }
       ),
       subscribeToRaceDayOptions((remoteOptions) => {
@@ -954,84 +876,45 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         COLLECTIONS.CONCERTS,
         (remoteItems) => {
           remoteItems.forEach((c) => {
-            if (DUMMY_SEED_IDS.has(c.id)) {
+            if (DUMMY_SEED_IDS.has(c.id) || isTestOrDummyRecord(c)) {
               void removeDocument(COLLECTIONS.CONCERTS, c.id);
             }
           });
-          const cleanRemote = remoteItems.filter((c) => !DUMMY_SEED_IDS.has(c.id));
-          setConcerts((prevLocal) => {
-            const storedLocal = readStoredList<Concert>(STORAGE_KEYS.CONCERTS);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.CONCERTS, merged);
-            missingInRemote.forEach((conc) => {
-              if (!backfilledIdsRef.current.has(`conc:${conc.id}`)) {
-                backfilledIdsRef.current.add(`conc:${conc.id}`);
-                persistFireAndForget(saveConcertDoc(conc), `backfillConcert:${conc.id}`);
-              }
-            });
-            return merged;
-          });
+          const cleanRemote = remoteItems.filter(
+            (c) => !DUMMY_SEED_IDS.has(c.id) && !isTestOrDummyRecord(c) && !deletedIdsRef.current.has(c.id)
+          );
+          setConcerts(cleanRemote);
+          writeStoredList(STORAGE_KEYS.CONCERTS, cleanRemote);
         }
       ),
       subscribeToCollection<PremiumPackage>(
         COLLECTIONS.PREMIUM_PACKAGES,
         (remoteItems) => {
           remoteItems.forEach((p) => {
-            if (DUMMY_SEED_IDS.has(p.id)) {
+            if (DUMMY_SEED_IDS.has(p.id) || isTestOrDummyRecord(p)) {
               void removeDocument(COLLECTIONS.PREMIUM_PACKAGES, p.id);
             }
           });
-          const cleanRemote = remoteItems.filter((p) => !DUMMY_SEED_IDS.has(p.id));
-          setPremiumPackages((prevLocal) => {
-            const storedLocal = readStoredList<PremiumPackage>(STORAGE_KEYS.PACKAGES);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.PACKAGES, merged);
-            missingInRemote.forEach((pkg) => {
-              if (!backfilledIdsRef.current.has(`pkg:${pkg.id}`)) {
-                backfilledIdsRef.current.add(`pkg:${pkg.id}`);
-                persistFireAndForget(savePremiumPackageDoc(pkg), `backfillPackage:${pkg.id}`);
-              }
-            });
-            return merged;
-          });
+          const cleanRemote = remoteItems.filter(
+            (p) => !DUMMY_SEED_IDS.has(p.id) && !isTestOrDummyRecord(p) && !deletedIdsRef.current.has(p.id)
+          );
+          setPremiumPackages(cleanRemote);
+          writeStoredList(STORAGE_KEYS.PACKAGES, cleanRemote);
         }
       ),
       subscribeToCollection<DiscountCode>(
         COLLECTIONS.DISCOUNTS,
         (remoteItems) => {
           remoteItems.forEach((d) => {
-            if (DUMMY_SEED_IDS.has(d.id)) {
+            if (DUMMY_SEED_IDS.has(d.id) || isTestOrDummyRecord(d)) {
               void removeDocument(COLLECTIONS.DISCOUNTS, d.id);
             }
           });
-          const cleanRemote = remoteItems.filter((d) => !DUMMY_SEED_IDS.has(d.id));
-          setDiscounts((prevLocal) => {
-            const storedLocal = readStoredList<DiscountCode>(STORAGE_KEYS.DISCOUNTS);
-            const combinedLocal = prevLocal.length >= storedLocal.length ? prevLocal : storedLocal;
-            const { merged, missingInRemote } = mergeFirestoreWithLocalCache(
-              cleanRemote,
-              combinedLocal,
-              deletedIdsRef.current
-            );
-            writeStoredList(STORAGE_KEYS.DISCOUNTS, merged);
-            missingInRemote.forEach((disc) => {
-              if (!backfilledIdsRef.current.has(`disc:${disc.id}`)) {
-                backfilledIdsRef.current.add(`disc:${disc.id}`);
-                persistFireAndForget(saveDiscountDoc(disc), `backfillDiscount:${disc.id}`);
-              }
-            });
-            return merged;
-          });
+          const cleanRemote = remoteItems.filter(
+            (d) => !DUMMY_SEED_IDS.has(d.id) && !isTestOrDummyRecord(d) && !deletedIdsRef.current.has(d.id)
+          );
+          setDiscounts(cleanRemote);
+          writeStoredList(STORAGE_KEYS.DISCOUNTS, cleanRemote);
         }
       ),
     ];
@@ -1376,21 +1259,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
-  // Restore locally held stock for a list of items (used idempotently on expiry/release)
+  // Restore locally held stock and release held seat blocks for a list of items (used idempotently on expiry/release)
   const restoreLocalStockForItems = (
     itemsToRestore: CartItem[],
     referenceId: string,
-    reason: string
+    reason: string,
+    reservationId?: string
   ) => {
     const mutations: InventoryMutation[] = [];
     setTickets((prev) =>
       prev.map((t) => {
-        const qtyToRestore = itemsToRestore
-          .filter((i) => !i.isAddon && i.ticketTypeId === t.id)
-          .reduce((sum, i) => sum + i.quantity, 0);
+        const matchingItems = itemsToRestore.filter((i) => !i.isAddon && i.ticketTypeId === t.id);
+        const qtyToRestore = matchingItems.reduce((sum, i) => sum + i.quantity, 0);
         if (qtyToRestore <= 0) return t;
 
-        const restoredQty = t.availableQuantity + qtyToRestore;
+        const seatIds = matchingItems.flatMap((i) => i.allocatedSeatIds || []);
+        const prevStock = t.availableQuantity;
+        const released = releaseHeldSeatsOnTicket(t, {
+          reservationId,
+          seatIds: seatIds.length > 0 ? seatIds : undefined,
+          fallbackQuantityToRestore: qtyToRestore,
+        });
+        const nextTicket = released.updatedTicket;
+
         mutations.push({
           id: `inv-rel-${Date.now()}-${t.id}-${Math.random().toString(36).slice(2, 5)}`,
           timestamp: new Date().toISOString(),
@@ -1398,16 +1289,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ticketTypeId: t.id,
           ticketName: t.name,
           quantityDelta: qtyToRestore,
-          previousStock: t.availableQuantity,
-          newStock: restoredQty,
+          previousStock: prevStock,
+          newStock: nextTicket.availableQuantity,
           referenceId,
           notes: `Inventory restored (${reason}): +${qtyToRestore} ticket(s).`,
         });
-        return {
-          ...t,
-          availableQuantity: restoredQty,
-          status: restoredQty <= 0 ? 'sold_out' : restoredQty < 30 ? 'low_inventory' : 'available',
-        };
+        return nextTicket;
       })
     );
     if (mutations.length > 0) {
@@ -1429,7 +1316,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
 
     expiredActive.forEach((res) => {
-      restoreLocalStockForItems(res.items, res.reservationReference, 'expired_hold');
+      restoreLocalStockForItems(res.items, res.reservationReference, 'expired_hold', res.id);
     });
 
     if (activeReservation && expiredIds.has(activeReservation.reservationId)) {
@@ -1507,7 +1394,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
       );
       if (wasStillActive) {
-        restoreLocalStockForItems(currentHold.items, currentHold.reservationReference, reason);
+        restoreLocalStockForItems(
+          currentHold.items,
+          currentHold.reservationReference,
+          reason,
+          currentHold.reservationId
+        );
         addAuditLog(
           'RESERVATION_RELEASED',
           currentHold.reservationReference,
@@ -1517,7 +1409,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // Synchronous local reservation helper (kept for admin/legacy compatibility)
+  // Synchronous local reservation helper with automatic seat block allocation
   const createReservation = (itemsToReserve?: CartItem[]) => {
     cleanupExpiredReservations();
     const targetItems = itemsToReserve || cart;
@@ -1525,34 +1417,83 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, error: 'Cannot create reservation for empty ticket selection.' };
     }
 
-    for (const item of targetItems) {
-      if (item.isAddon) continue;
-      const ticket = tickets.find((t) => t.id === item.ticketTypeId);
-      if (!ticket) {
-        return { success: false, error: `Selected ticket category "${item.ticketName}" is no longer available.` };
-      }
-      const maxAllowed = Math.max(1, ticket.maxPerOrder || 8);
-      if (item.quantity > maxAllowed) {
-        return {
-          success: false,
-          error: `Maximum ${maxAllowed} tickets allowed per order for ${item.ticketName}.`,
-        };
-      }
-      if (ticket.status === 'sold_out' || ticket.availableQuantity < item.quantity) {
-        return {
-          success: false,
-          error: `Insufficient inventory for ${item.ticketName}. Available: ${ticket.availableQuantity}, requested: ${item.quantity}.`,
-        };
-      }
-    }
-
     const resId = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const code = targetItems[0]?.circuit ? targetItems[0].circuit.substring(0, 3).toUpperCase() : 'F1';
     const reservationReference = `RES-${code}26-${Math.floor(10000 + Math.random() * 90000)}`;
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-    const subtotal = targetItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-    const serviceFee = 0;
+    const requestedByTicket = new Map<string, number>();
+    for (const item of targetItems) {
+      if (item.isAddon) continue;
+      requestedByTicket.set(item.ticketTypeId, (requestedByTicket.get(item.ticketTypeId) || 0) + item.quantity);
+    }
+
+    const updatedTicketsMap = new Map<string, TicketType>();
+    const allocatedByTicket = new Map<string, AllocatedSeatRecord[]>();
+    const holdMutations: InventoryMutation[] = [];
+
+    for (const [ticketId, totalRequestedQty] of requestedByTicket.entries()) {
+      const ticket = tickets.find((t) => t.id === ticketId);
+      if (!ticket) {
+        return { success: false, error: `Selected ticket category is no longer available.` };
+      }
+
+      const prevStock = ticket.availableQuantity;
+      const allocRes = allocateAndHoldSeatsOnTicket(ticket, totalRequestedQty, {
+        reservationId: resId,
+        reservationReference,
+        expiresAt,
+        customerEmail: currentUser.email,
+      });
+
+      if (!allocRes.success) {
+        return {
+          success: false,
+          error:
+            allocRes.error ||
+            `Insufficient inventory for ${ticket.name}. Available: ${ticket.availableQuantity}, requested: ${totalRequestedQty}.`,
+        };
+      }
+
+      updatedTicketsMap.set(ticketId, allocRes.updatedTicket);
+      allocatedByTicket.set(ticketId, allocRes.allocatedSeats);
+
+      const seatNote =
+        allocRes.allocatedSeats.length > 0
+          ? ` [Auto-allocated ${allocRes.allocatedSeats[0].blockName}: seats ${allocRes.allocatedSeats.map((s) => s.seatNumber).join(', ')}]`
+          : '';
+
+      holdMutations.push({
+        id: `inv-hold-${Date.now()}-${ticket.id}`,
+        timestamp: new Date().toISOString(),
+        type: 'RESERVATION_CREATED',
+        ticketTypeId: ticket.id,
+        ticketName: ticket.name,
+        quantityDelta: -totalRequestedQty,
+        previousStock: prevStock,
+        newStock: allocRes.updatedTicket.availableQuantity,
+        referenceId: reservationReference,
+        notes: `10-minute inventory hold for ${reservationReference} (${totalRequestedQty} tickets).${seatNote}`,
+      });
+    }
+
+    // Attach allocatedSeats & allocatedSeatIds to the reserved items
+    const seatCursor = new Map<string, number>();
+    const enrichedItems: CartItem[] = targetItems.map((item) => {
+      if (item.isAddon) return item;
+      const allocated = allocatedByTicket.get(item.ticketTypeId) || [];
+      if (allocated.length === 0) return item;
+      const offset = seatCursor.get(item.ticketTypeId) || 0;
+      const slice = allocated.slice(offset, offset + item.quantity);
+      seatCursor.set(item.ticketTypeId, offset + item.quantity);
+      return {
+        ...item,
+        allocatedSeats: slice,
+        allocatedSeatIds: slice.map((s) => s.seatId),
+      };
+    });
+
+    const subtotal = enrichedItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
     const total = subtotal;
 
     const newRes: BookingReservation = {
@@ -1560,8 +1501,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       reservationReference,
       customerId: currentUser.uid,
       customerEmail: currentUser.email,
-      eventId: targetItems[0]?.eventId || '',
-      items: [...targetItems],
+      eventId: enrichedItems[0]?.eventId || '',
+      items: enrichedItems,
       total,
       currency,
       status: 'active',
@@ -1569,36 +1510,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       expiresAt,
     };
 
-    // Atomically deduct local stock ONCE upon reservation creation
-    const holdMutations: InventoryMutation[] = [];
-    setTickets((prev) =>
-      prev.map((t) => {
-        const heldQty = targetItems
-          .filter((i) => !i.isAddon && i.ticketTypeId === t.id)
-          .reduce((sum, i) => sum + i.quantity, 0);
-        if (heldQty <= 0) return t;
-
-        const nextStock = Math.max(0, t.availableQuantity - heldQty);
-        holdMutations.push({
-          id: `inv-hold-${Date.now()}-${t.id}`,
-          timestamp: new Date().toISOString(),
-          type: 'RESERVATION_CREATED',
-          ticketTypeId: t.id,
-          ticketName: t.name,
-          quantityDelta: -heldQty,
-          previousStock: t.availableQuantity,
-          newStock: nextStock,
-          referenceId: reservationReference,
-          notes: `10-minute inventory hold for ${reservationReference} (${heldQty} tickets).`,
-        });
-        return {
-          ...t,
-          availableQuantity: nextStock,
-          status: nextStock === 0 ? 'sold_out' : nextStock < 30 ? 'low_inventory' : 'available',
-        };
-      })
-    );
-
+    if (updatedTicketsMap.size > 0) {
+      setTickets((prev) => prev.map((t) => updatedTicketsMap.get(t.id) || t));
+    }
     if (holdMutations.length > 0) {
       setInventoryLedger((prev) => [...holdMutations, ...prev]);
     }
@@ -1609,7 +1523,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       reservationReference,
       eventId: newRes.eventId,
       expiresAt,
-      items: [...targetItems],
+      items: enrichedItems,
       source: 'local',
       stockDeductedLocally: true,
     });
@@ -1619,7 +1533,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addAuditLog(
       'RESERVATION_CREATED',
       reservationReference,
-      `Inventory reserved for ${reservationReference} (${targetItems.reduce((acc, i) => acc + i.quantity, 0)} passes, expires in 10m)`
+      `Inventory reserved for ${reservationReference} (${enrichedItems.reduce((acc, i) => acc + i.quantity, 0)} passes, expires in 10m)`
     );
 
     return { success: true, reservation: newRes };
@@ -1657,14 +1571,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const ticketItems = targetItems.filter((i) => !i.isAddon);
 
-    // Atomic Firestore inventory reservation transaction (prevents simultaneous overselling)
+    // Atomic Firestore inventory reservation transaction (prevents simultaneous overselling & allocates seat blocks)
     if (ticketItems.length > 0) {
       const resId = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const code = targetItems[0]?.circuit ? targetItems[0].circuit.substring(0, 3).toUpperCase() : 'HUN';
       const reservationReference = `RES-${code}26-${Math.floor(10000 + Math.random() * 90000)}`;
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       const subtotal = targetItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-      const serviceFee = 0;
 
       const newResDoc: BookingReservation = {
         id: resId,
@@ -1686,17 +1599,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
 
       if (fsRes.success) {
+        const finalResDoc = fsRes.updatedReservation || newResDoc;
         const nextHold: ActiveReservationState = {
           reservationId: resId,
           reservationReference,
           eventId,
           expiresAt,
-          items: [...targetItems],
+          items: finalResDoc.items,
           source: 'firestore',
           stockDeductedLocally: false,
         };
         setActiveReservation(nextHold);
-        setReservations((prev) => [newResDoc, ...prev.filter((r) => r.id !== resId)]);
+        setReservations((prev) => [finalResDoc, ...prev.filter((r) => r.id !== resId)]);
+        if (!itemsToReserve) {
+          setCart(finalResDoc.items);
+        }
         if (fsRes.updatedTickets && fsRes.updatedTickets.length > 0) {
           const updatedMap = new Map(fsRes.updatedTickets.map((t) => [t.id, t]));
           setTickets((prev) => prev.map((t) => updatedMap.get(t.id) || t));
@@ -1709,7 +1626,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { success: true, reservation: nextHold };
       }
 
-      // If Firestore transaction explicitly rejected due to insufficient stock or validation, never bypass!
+      // If Firestore transaction explicitly rejected due to insufficient stock or seat block allocation rules, never bypass!
       if (fsRes.code === 'INSUFFICIENT_INVENTORY' || fsRes.code === 'RESERVATION_ERROR') {
         await refreshLiveInventory({ eventId });
         return {
@@ -1718,7 +1635,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           error: fsRes.message || 'Selected quantity is no longer available.',
         };
       }
-      // If PERMISSION_DENIED (rules not yet deployed), allow local fallback with console diagnostic
     }
 
     const localRes = createReservation(targetItems);
@@ -1730,12 +1646,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    if (!itemsToReserve) {
+      setCart(localRes.reservation.items);
+    }
+
     const localHold: ActiveReservationState = {
       reservationId: localRes.reservation.id,
       reservationReference: localRes.reservation.reservationReference,
       eventId: localRes.reservation.eventId,
       expiresAt: localRes.reservation.expiresAt,
-      items: [...targetItems],
+      items: localRes.reservation.items,
       source: 'local',
       stockDeductedLocally: true,
     };
@@ -1780,14 +1700,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return res;
     }
 
-    setCart([newItem]);
+    setCart(res.reservation?.items || [newItem]);
     return res;
   };
 
   const cancelReservation = (reservationId: string) => {
     const target = reservations.find((r) => r.id === reservationId);
     if (target && target.status === 'active') {
-      restoreLocalStockForItems(target.items, target.reservationReference, 'cancelled');
+      restoreLocalStockForItems(target.items, target.reservationReference, 'cancelled', target.id);
     }
     setReservations((prev) =>
       prev.map((r) => (r.id === reservationId ? { ...r, status: 'released' as const } : r))
@@ -1804,7 +1724,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     seatDetails?: { grandstand: string; row: string; seatNumber: number }
   ) => {
     const liveTicket = tickets.find((t) => t.id === ticket.id) || ticket;
-    const maxAllowed = Math.min(liveTicket.maxPerOrder || 8, Math.max(0, liveTicket.availableQuantity));
+    const allocCheck = findBestSeatAllocation(liveTicket, quantity, {
+      excludeReservationId: activeReservation?.reservationId,
+    });
+    const maxAllowed = hasActiveSeatBlocks(liveTicket)
+      ? allocCheck.summary.maxAllocatableQuantity
+      : Math.min(liveTicket.maxPerOrder || 8, Math.max(0, liveTicket.availableQuantity));
     if (maxAllowed <= 0) return;
 
     // Reset reservation timer on new ticket add
@@ -1894,27 +1819,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!targetItem.isAddon) {
       const liveTicket = tickets.find((t) => t.id === targetItem.ticketTypeId);
       if (liveTicket) {
-        // Include quantity already reserved by this customer's active hold when computing ceiling
-        const heldByThisUser =
-          activeReservation && activeReservation.items.some((i) => i.ticketTypeId === targetItem.ticketTypeId)
-            ? activeReservation.items
-                .filter((i) => i.ticketTypeId === targetItem.ticketTypeId)
-                .reduce((sum, i) => sum + i.quantity, 0)
-            : 0;
-        const effectiveAvailable = liveTicket.availableQuantity + heldByThisUser;
         const maxPerOrder = Math.max(1, liveTicket.maxPerOrder || 8);
-
         if (quantity > maxPerOrder) {
           return {
             success: false,
             error: `Maximum ${maxPerOrder} tickets per order for ${targetItem.ticketName}.`,
           };
         }
-        if (quantity > effectiveAvailable) {
-          return {
-            success: false,
-            error: `Only ${effectiveAvailable} ticket(s) currently available for ${targetItem.ticketName}.`,
-          };
+
+        if (hasActiveSeatBlocks(liveTicket)) {
+          const check = findBestSeatAllocation(liveTicket, quantity, {
+            excludeReservationId: activeReservation?.reservationId,
+          });
+          if (!check.canAllocate) {
+            return {
+              success: false,
+              error:
+                check.reason ||
+                `Unable to allocate ${quantity} contiguous seats together for ${targetItem.ticketName}.`,
+            };
+          }
+        } else {
+          // Include quantity already reserved by this customer's active hold when computing ceiling
+          const heldByThisUser =
+            activeReservation && activeReservation.items.some((i) => i.ticketTypeId === targetItem.ticketTypeId)
+              ? activeReservation.items
+                  .filter((i) => i.ticketTypeId === targetItem.ticketTypeId)
+                  .reduce((sum, i) => sum + i.quantity, 0)
+              : 0;
+          const effectiveAvailable = liveTicket.availableQuantity + heldByThisUser;
+
+          if (quantity > effectiveAvailable) {
+            return {
+              success: false,
+              error: `Only ${effectiveAvailable} ticket(s) currently available for ${targetItem.ticketName}.`,
+            };
+          }
         }
       }
     }
@@ -1925,7 +1865,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     setCart((prev) =>
-      prev.map((item) => (item.id === cartItemId ? { ...item, quantity } : item))
+      prev.map((item) =>
+        item.id === cartItemId
+          ? { ...item, quantity, allocatedSeats: undefined, allocatedSeatIds: undefined }
+          : item
+      )
     );
     return { success: true };
   };
@@ -2039,12 +1983,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const issuedTickets: IssuedTicket[] = [];
     cart.forEach((item, itemIdx) => {
+      const reservedMatch = activeReservation?.items.find((ri) => ri.ticketTypeId === item.ticketTypeId);
+      const allocatedList =
+        (Array.isArray(item.allocatedSeats) && item.allocatedSeats.length > 0
+          ? item.allocatedSeats
+          : reservedMatch?.allocatedSeats) || [];
+
       for (let i = 0; i < item.quantity; i++) {
         const attendee = orderData.attendees[i] || {
           fullName: orderData.customerName,
           email: orderData.customerEmail,
           ticketId: item.ticketTypeId,
         };
+
+        const allocatedSeat = allocatedList[i];
+        const parsedSeatNum =
+          allocatedSeat && /^\d+$/.test(String(allocatedSeat.seatNumber))
+            ? parseInt(String(allocatedSeat.seatNumber), 10)
+            : undefined;
 
         const ticketNum = generateCollisionResistantTicketNumber(item.circuit);
 
@@ -2057,9 +2013,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           circuit: item.circuit,
           raceDay: item.raceDay,
           category: item.category === 'grandstand' ? `Grandstand: ${item.ticketName}` : item.ticketName,
-          section: item.section,
-          row: item.seatDetails?.row || 'Free Seating',
-          seat: item.seatDetails?.seatNumber || i + 1,
+          section: allocatedSeat
+            ? `${allocatedSeat.section || item.section} (${allocatedSeat.blockName})`
+            : item.section,
+          row: allocatedSeat?.row || item.seatDetails?.row || 'Free Seating',
+          seat: parsedSeatNum ?? item.seatDetails?.seatNumber ?? i + 1,
           attendeeName: attendee.fullName,
           barcode: `${Math.floor(1000000000000 + Math.random() * 9000000000000)}`,
           qrCodeValue: `https://mastrotickets.ae/verify-ticket/${ticketNum}`,
@@ -2623,7 +2581,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const cleanCover = (input.coverImage || input.imageUrl || '').slice(0, 1000);
 
-    return {
+    return syncTicketCountsFromSeatBlocks({
       id: input.id,
       eventId: (input.eventId || fallbackEventId || '').trim(),
       ...(input.eventType ? { eventType: input.eventType } : {}),
@@ -2708,7 +2666,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               .slice(0, 30),
           }
         : {}),
-    };
+      ...(Array.isArray(input.seatBlocks) ? { seatBlocks: input.seatBlocks } : {}),
+      ...(input.seatAllocationRules ? { seatAllocationRules: input.seatAllocationRules } : {}),
+    });
   };
 
   const updateEvent = (updated: GrandPrixEvent) => {
@@ -3324,14 +3284,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       body: JSON.stringify({ orderId, reason }),
     }).catch(() => {});
 
-    // Restore inventory & write to ledger
+    // Restore inventory & release sold seat blocks back to available
     const newMutations: InventoryMutation[] = [];
     const restockedTickets: TicketType[] = [];
     setTickets((prev) =>
       prev.map((t) => {
         const item = order.items.find((i) => i.ticketTypeId === t.id);
         if (item) {
-          const restoredQty = Math.min(t.capacity, t.availableQuantity + item.quantity);
+          const prevStock = t.availableQuantity;
+          const restocked = releaseSoldSeatsOnTicketForRefund(t, {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            fallbackQuantityToRestore: item.quantity,
+          });
+          const updatedTicket = restocked.updatedTicket;
           const mutation: InventoryMutation = {
             id: `inv-mut-${Date.now()}-${t.id}`,
             timestamp: new Date().toISOString(),
@@ -3339,17 +3305,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ticketTypeId: t.id,
             ticketName: t.name,
             quantityDelta: item.quantity,
-            previousStock: t.availableQuantity,
-            newStock: restoredQty,
+            previousStock: prevStock,
+            newStock: updatedTicket.availableQuantity,
             referenceId: orderId,
-            notes: `Order #${order.orderNumber} refunded (${reason}). Restocked ${item.quantity} pass(es).`
+            notes: `Order #${order.orderNumber} refunded (${reason}). Restocked ${item.quantity} pass(es).`,
           };
           newMutations.push(mutation);
-          const updatedTicket: TicketType = {
-            ...t,
-            availableQuantity: restoredQty,
-            status: restoredQty > 0 ? (restoredQty < 30 ? 'low_inventory' : 'available') : 'sold_out'
-          };
           restockedTickets.push(updatedTicket);
           return updatedTicket;
         }

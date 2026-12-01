@@ -82,7 +82,7 @@ service cloud.firestore {
           'imageUrl', 'coverImage', 'packageImage', 'galleryImages', 'packageId', 'packageName',
           'packageDescription', 'saleStartDate', 'saleEndDate', 'displayOrder', 'vatIncluded',
           'vatRate', 'motorsportDetails', 'concertDetails', 'festivalDetails', 'sportsDetails',
-          'customAttributes', 'updatedAt'
+          'customAttributes', 'seatBlocks', 'seatAllocationRules', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.eventId) &&
@@ -358,10 +358,10 @@ service cloud.firestore {
       allow update: if isValidId(ticketId) && isValidTicket(incoming()) &&
         incoming().id == existing().id && (
           isAdmin() ||
-          // Action: Atomic reservation hold or release (stock & status fields ONLY)
+          // Action: Atomic reservation hold or release (stock, seatBlocks & status fields ONLY)
           (
             incoming().eventId == existing().eventId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['availableQuantity', 'status', 'updatedAt']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['availableQuantity', 'status', 'seatBlocks', 'updatedAt']) &&
             incoming().availableQuantity >= 0 &&
             incoming().availableQuantity <= existing().capacity
           )

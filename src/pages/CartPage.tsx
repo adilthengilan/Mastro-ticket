@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { useStore } from '../services/store';
 import {
+  findBestSeatAllocation,
+  formatCustomerSeatAvailabilityHeadline,
+} from '../services/seatAllocationEngine';
+import {
   ShoppingBag,
   Trash2,
   Plus,
@@ -118,14 +122,14 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
             Your Cart is Empty
           </h2>
           <p className="text-xs text-[#64748B] mt-1.5 mb-6 font-sans">
-            You haven't selected any Grand Prix tickets yet. Explore our official Formula 1 calendar and covered grandstands to secure your seats.
+            You haven't selected any tickets yet. Explore our live event listings to reserve your passes.
           </p>
           <button
-            onClick={() => navigate('/races')}
+            onClick={() => navigate('/events')}
             className="w-full py-2.5 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded transition-colors cursor-pointer flex items-center justify-center gap-2 shadow-xs"
           >
             <Ticket className="w-4 h-4" />
-            <span>Discover Race Tickets</span>
+            <span>Discover Live Events</span>
           </button>
         </div>
       </div>
@@ -197,19 +201,16 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
               <div className="divide-y divide-[#E2E8F0]">
                 {cart.map((item) => {
                   const liveTicket = tickets.find((t) => t.id === item.ticketTypeId);
-                  const heldByThisUser =
-                    activeReservation &&
-                    activeReservation.items.some((i) => i.ticketTypeId === item.ticketTypeId)
-                      ? activeReservation.items
-                          .filter((i) => i.ticketTypeId === item.ticketTypeId)
-                          .reduce((sum, i) => sum + i.quantity, 0)
-                      : 0;
-                  const effectiveMax = liveTicket
-                    ? Math.min(
-                        Math.max(1, liveTicket.maxPerOrder || 8),
-                        liveTicket.availableQuantity + heldByThisUser
-                      )
-                    : 8;
+                  const canIncrement =
+                    item.isAddon ||
+                    (liveTicket
+                      ? findBestSeatAllocation(liveTicket, item.quantity + 1, {
+                          excludeReservationId: activeReservation?.reservationId,
+                        }).canAllocate
+                      : false);
+                  const headlineInfo = liveTicket
+                    ? formatCustomerSeatAvailabilityHeadline(liveTicket, item.quantity)
+                    : null;
 
                   return (
                     <div
@@ -232,42 +233,37 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                           {item.circuit} · {item.section}
                         </p>
 
-                        {liveTicket && !item.isAddon && (
+                        {liveTicket && !item.isAddon && headlineInfo && (
                           <p className="text-[11px] font-mono text-[#15803D]">
-                            {liveTicket.availableQuantity + heldByThisUser} available · Max{' '}
-                            {liveTicket.maxPerOrder || 8} per order
+                            {headlineInfo.headline} · Max {liveTicket.maxPerOrder || 8} per order
                           </p>
                         )}
                       </div>
 
                       {/* Quantity Controls & Price */}
                       <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto border-t sm:border-t-0 pt-3 sm:pt-0 border-[#E2E8F0]">
-                        {!item.seatDetails ? (
-                          <div className="flex items-center border border-[#E2E8F0] rounded bg-[#F5F7FA]">
-                            <button
-                              type="button"
-                              onClick={() => handleQuantityChange(item.id, item.quantity - 1)}
-                              className="p-1.5 text-[#64748B] hover:text-[#0B1F3A] transition-colors cursor-pointer"
-                              title="Decrease quantity"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="w-8 text-center font-mono font-bold text-xs text-[#0B1F3A]">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={!item.isAddon && item.quantity >= effectiveMax}
-                              onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
-                              className="p-1.5 text-[#64748B] hover:text-[#0B1F3A] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                              title="Increase quantity"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-[#64748B] font-mono">1 allocated seat</span>
-                        )}
+                        <div className="flex items-center border border-[#E2E8F0] rounded bg-[#F5F7FA]">
+                          <button
+                            type="button"
+                            onClick={() => handleQuantityChange(item.id, item.quantity - 1)}
+                            className="p-1.5 text-[#64748B] hover:text-[#0B1F3A] transition-colors cursor-pointer"
+                            title="Decrease quantity"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="w-8 text-center font-mono font-bold text-xs text-[#0B1F3A]">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canIncrement}
+                            onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
+                            className="p-1.5 text-[#64748B] hover:text-[#0B1F3A] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Increase quantity"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
                         {/* Line Price */}
                         <div className="text-right">

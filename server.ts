@@ -18,6 +18,23 @@ import {
   collection,
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  AllocatedSeatRecord,
+  SeatAllocationRules,
+  SeatBlock,
+  TicketType,
+} from './src/types';
+import {
+  allocateAndHoldSeatsOnTicket,
+  computeTicketSeatSummary,
+  confirmAllocatedSeatsOnTicket,
+  findBestSeatAllocation,
+  formatCustomerSeatAvailabilityHeadline,
+  hasActiveSeatBlocks,
+  releaseHeldSeatsOnTicket,
+  releaseSoldSeatsOnTicketForRefund,
+  syncTicketCountsFromSeatBlocks,
+} from './src/services/seatAllocationEngine';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -225,6 +242,9 @@ interface ServerTicketRecord {
   availableQuantity: number;
   status: 'available' | 'low_inventory' | 'sold_out';
   maxPerOrder: number;
+  isAssignedSeating?: boolean;
+  seatBlocks?: SeatBlock[];
+  seatAllocationRules?: SeatAllocationRules;
   imageUrl?: string;
 }
 
@@ -255,6 +275,8 @@ interface ServerCartItem {
     row: string;
     seatNumber: number;
   };
+  allocatedSeatIds?: string[];
+  allocatedSeats?: AllocatedSeatRecord[];
   unitPrice: number;
   fee: number;
   quantity: number;
@@ -387,15 +409,86 @@ const paymentStore: PersistentPaymentStore = {
   checkoutIdempotency: {},
 };
 
+const SERVER_BLOCKED_TEST_IDS = new Set<string>([
+  'evt-test-strict',
+  'evt-live-verify',
+  'evt-1',
+  'evt-qa',
+  'tkt-test-strict',
+  'tkt-live-verify',
+  'tkt-yas-main-verify-1795958435019',
+  'qa-north-gs',
+  'qa-block4',
+  'cat-test-strict',
+  'disc-verify10',
+  'VERIFY10',
+  'ord-1795958435090-d0ab',
+  'ord-1795958435117-4300',
+  'ord-1795958435132-3eba',
+  'res-1795958435090-56dc7e',
+  'res-1795958435117-e7464c',
+  'res-1795958435132-8a9a1f',
+]);
+
+function isBlockedServerTestItem(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const rec = item as Record<string, unknown>;
+  const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+  const eventId = typeof rec.eventId === 'string' ? rec.eventId.trim() : '';
+  const code = typeof rec.code === 'string' ? rec.code.trim().toUpperCase() : '';
+  const name = typeof rec.name === 'string' ? rec.name.trim().toLowerCase() : '';
+  if (id && SERVER_BLOCKED_TEST_IDS.has(id)) return true;
+  if (eventId && SERVER_BLOCKED_TEST_IDS.has(eventId)) return true;
+  if (code && SERVER_BLOCKED_TEST_IDS.has(code)) return true;
+  if (
+    id.includes('test-strict') ||
+    id.includes('live-verify') ||
+    id.includes('tkt-yas-main-verify') ||
+    id.startsWith('qa-') ||
+    eventId.includes('test-strict') ||
+    eventId.includes('live-verify') ||
+    name === 'test strict event' ||
+    name === 'test pass' ||
+    name === 'qa test ticket'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function loadPaymentStoreFromDisk(): void {
   try {
     if (fs.existsSync(PAYMENT_STORE_PATH)) {
       const raw = fs.readFileSync(PAYMENT_STORE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistentPaymentStore>;
-      if (parsed.tickets) paymentStore.tickets = parsed.tickets;
-      if (parsed.discounts) paymentStore.discounts = parsed.discounts;
-      if (parsed.reservations) paymentStore.reservations = parsed.reservations;
-      if (parsed.orders) paymentStore.orders = parsed.orders;
+      if (parsed.tickets) {
+        for (const [k, v] of Object.entries(parsed.tickets)) {
+          if (!SERVER_BLOCKED_TEST_IDS.has(k) && !isBlockedServerTestItem(v)) {
+            paymentStore.tickets[k] = v;
+          }
+        }
+      }
+      if (parsed.discounts) {
+        for (const [k, v] of Object.entries(parsed.discounts)) {
+          if (!SERVER_BLOCKED_TEST_IDS.has(k) && !isBlockedServerTestItem(v)) {
+            paymentStore.discounts[k] = v;
+          }
+        }
+      }
+      if (parsed.reservations) {
+        for (const [k, v] of Object.entries(parsed.reservations)) {
+          if (!SERVER_BLOCKED_TEST_IDS.has(k) && !isBlockedServerTestItem(v)) {
+            paymentStore.reservations[k] = v;
+          }
+        }
+      }
+      if (parsed.orders) {
+        for (const [k, v] of Object.entries(parsed.orders)) {
+          if (!SERVER_BLOCKED_TEST_IDS.has(k) && !isBlockedServerTestItem(v)) {
+            paymentStore.orders[k] = v;
+          }
+        }
+      }
       if (parsed.processedWebhookEvents) {
         paymentStore.processedWebhookEvents = parsed.processedWebhookEvents;
       }
@@ -534,7 +627,7 @@ async function refreshServerCatalogFromFirestore(): Promise<void> {
     let changed = false;
     ticketSnap.docs.forEach((d) => {
       const data = d.data() as ServerTicketRecord;
-      if (data && data.id && typeof data.price === 'number') {
+      if (data && data.id && typeof data.price === 'number' && !isBlockedServerTestItem(data)) {
         paymentStore.tickets[data.id] = {
           ...data,
           id: d.id,
@@ -544,7 +637,7 @@ async function refreshServerCatalogFromFirestore(): Promise<void> {
     });
     discountSnap.docs.forEach((d) => {
       const data = d.data() as ServerDiscountRecord;
-      if (data && data.code) {
+      if (data && data.code && !isBlockedServerTestItem(data)) {
         paymentStore.discounts[data.code.trim().toUpperCase()] = {
           ...data,
           id: d.id,
@@ -721,13 +814,18 @@ function releaseServerReservationHold(
       if (item.isAddon) continue;
       const ticket = paymentStore.tickets[item.ticketTypeId];
       if (ticket) {
-        const restored = Math.min(
-          ticket.capacity || ticket.availableQuantity + item.quantity,
-          ticket.availableQuantity + item.quantity
-        );
-        ticket.availableQuantity = restored;
-        ticket.status =
-          restored <= 0 ? 'sold_out' : restored < 30 ? 'low_inventory' : 'available';
+        const released = releaseHeldSeatsOnTicket(ticket as unknown as TicketType, {
+          reservationId: reservation.id,
+          seatIds: item.allocatedSeatIds,
+          fallbackQuantityToRestore: item.quantity,
+        });
+        const nextTicket = released.updatedTicket;
+        ticket.availableQuantity = nextTicket.availableQuantity;
+        ticket.capacity = nextTicket.capacity;
+        ticket.status = nextTicket.status;
+        if (nextTicket.seatBlocks) {
+          ticket.seatBlocks = nextTicket.seatBlocks;
+        }
         void syncTicketToFirestore(ticket);
       }
     }
@@ -935,8 +1033,33 @@ async function finalizePaidOrderServerSide(
   }
 
   const nowIso = new Date().toISOString();
+  const confirmedSeatsByTicket = new Map<string, AllocatedSeatRecord[]>();
 
-  // Finalize the associated reservation (or deduct stock once if reservation had already expired)
+  // Finalize the associated reservation & transition any held seat blocks to 'sold'
+  for (const item of order.items) {
+    if (item.isAddon) continue;
+    const ticket = paymentStore.tickets[item.ticketTypeId];
+    if (!ticket) continue;
+
+    if (hasActiveSeatBlocks(ticket as unknown as TicketType)) {
+      const confirmed = confirmAllocatedSeatsOnTicket(ticket as unknown as TicketType, {
+        reservationId: order.reservationId,
+        seatIds: item.allocatedSeatIds,
+        quantity: item.quantity,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerEmail: order.customerEmail,
+      });
+      ticket.availableQuantity = confirmed.updatedTicket.availableQuantity;
+      ticket.capacity = confirmed.updatedTicket.capacity;
+      ticket.status = confirmed.updatedTicket.status;
+      ticket.seatBlocks = confirmed.updatedTicket.seatBlocks;
+      const prevList = confirmedSeatsByTicket.get(ticket.id) || [];
+      confirmedSeatsByTicket.set(ticket.id, [...prevList, ...confirmed.confirmedSeats]);
+      void syncTicketToFirestore(ticket);
+    }
+  }
+
   if (order.reservationId && paymentStore.reservations[order.reservationId]) {
     const res = paymentStore.reservations[order.reservationId];
     if (res.status === 'active') {
@@ -944,11 +1067,11 @@ async function finalizePaidOrderServerSide(
       res.stockDeductedOnServer = false; // Stock deduction is now permanently committed to the order
       void syncReservationToFirestore(res);
     } else if (res.status === 'expired' || res.status === 'released') {
-      // Late payment capture after reservation expiration: deduct stock once
+      // Late payment capture after reservation expiration: deduct stock once for non-block tickets
       for (const item of order.items) {
         if (item.isAddon) continue;
         const ticket = paymentStore.tickets[item.ticketTypeId];
-        if (ticket) {
+        if (ticket && !hasActiveSeatBlocks(ticket as unknown as TicketType)) {
           ticket.availableQuantity = Math.max(0, ticket.availableQuantity - item.quantity);
           ticket.status =
             ticket.availableQuantity <= 0
@@ -964,7 +1087,7 @@ async function finalizePaidOrderServerSide(
     }
   }
 
-  // Generate unique collision-resistant IssuedTicket passes
+  // Generate unique collision-resistant IssuedTicket passes with their automatically allocated seat records
   const existingTicketNumbers = new Set<string>();
   Object.values(paymentStore.orders).forEach((o) =>
     (o.tickets || []).forEach((t) => existingTicketNumbers.add(t.ticketNumber))
@@ -972,8 +1095,14 @@ async function finalizePaidOrderServerSide(
 
   const issuedTickets: ServerIssuedTicket[] = [];
   let attendeeIndex = 0;
+  const seatCursorByTicket = new Map<string, number>();
 
   order.items.forEach((item, itemIdx) => {
+    const itemAllocatedSeats =
+      Array.isArray(item.allocatedSeats) && item.allocatedSeats.length > 0
+        ? item.allocatedSeats
+        : confirmedSeatsByTicket.get(item.ticketTypeId) || [];
+
     for (let i = 0; i < item.quantity; i++) {
       const attendee = order.attendees[attendeeIndex] || {
         fullName: order.customerName,
@@ -981,6 +1110,17 @@ async function finalizePaidOrderServerSide(
         ticketId: item.ticketTypeId,
       };
       attendeeIndex++;
+
+      const cursor = seatCursorByTicket.get(item.ticketTypeId) || 0;
+      const allocatedSeat = itemAllocatedSeats[cursor];
+      if (allocatedSeat) {
+        seatCursorByTicket.set(item.ticketTypeId, cursor + 1);
+      }
+
+      const parsedSeatNum =
+        allocatedSeat && /^\d+$/.test(String(allocatedSeat.seatNumber))
+          ? parseInt(String(allocatedSeat.seatNumber), 10)
+          : undefined;
 
       const ticketNum = generateServerTicketNumber(item.circuit, existingTicketNumbers);
       issuedTickets.push({
@@ -992,9 +1132,11 @@ async function finalizePaidOrderServerSide(
         circuit: item.circuit,
         raceDay: item.raceDay,
         category: item.category === 'grandstand' ? `Grandstand: ${item.ticketName}` : item.ticketName,
-        section: item.section,
-        row: item.seatDetails?.row || 'Free Seating',
-        seat: item.seatDetails?.seatNumber || i + 1,
+        section: allocatedSeat
+          ? `${allocatedSeat.section || item.section} (${allocatedSeat.blockName})`
+          : item.section,
+        row: allocatedSeat?.row || item.seatDetails?.row || 'Free Seating',
+        seat: parsedSeatNum ?? item.seatDetails?.seatNumber ?? i + 1,
         attendeeName: attendee.fullName,
         barcode: `${Math.floor(1000000000000 + Math.random() * 9000000000000)}`,
         qrCodeValue: `https://mastrotickets.co/verify-ticket/${ticketNum}`,
@@ -1673,15 +1815,22 @@ async function startServer() {
     res.json(diag);
   });
 
-  // Keep server catalog in sync with admin ticket/discount updates
+  // Keep server catalog in sync with admin ticket/discount updates (including seatBlocks & allocation rules)
   app.post('/api/catalog/sync', (req, res) => {
     const tickets = Array.isArray(req.body?.tickets) ? req.body.tickets : [];
     const discounts = Array.isArray(req.body?.discounts) ? req.body.discounts : [];
     let syncedTickets = 0;
     let syncedDiscounts = 0;
 
-    for (const t of tickets) {
-      if (t && typeof t.id === 'string' && typeof t.price === 'number' && t.price >= 0) {
+    for (const rawT of tickets) {
+      if (
+        rawT &&
+        typeof rawT.id === 'string' &&
+        typeof rawT.price === 'number' &&
+        rawT.price >= 0 &&
+        !isBlockedServerTestItem(rawT)
+      ) {
+        const t = syncTicketCountsFromSeatBlocks(rawT as TicketType);
         paymentStore.tickets[t.id] = {
           id: t.id,
           eventId: String(t.eventId || ''),
@@ -1704,6 +1853,9 @@ async function startServer() {
                 ? 'low_inventory'
                 : 'available',
           maxPerOrder: Math.max(1, Number(t.maxPerOrder || 8)),
+          isAssignedSeating: t.isAssignedSeating !== false,
+          ...(Array.isArray(t.seatBlocks) ? { seatBlocks: t.seatBlocks } : {}),
+          ...(t.seatAllocationRules ? { seatAllocationRules: t.seatAllocationRules } : {}),
           imageUrl: String(t.imageUrl || ''),
         };
         syncedTickets++;
@@ -1732,6 +1884,165 @@ async function startServer() {
       success: true,
       syncedTickets,
       syncedDiscounts,
+    });
+  });
+
+  // Get live seat block availability summary for a ticket (without exposing individual seat numbers to public UI)
+  app.get('/api/seats/availability/:ticketId', (req, res) => {
+    cleanupExpiredServerReservations();
+    const ticketId = String(req.params.ticketId || '').trim();
+    const requestedQuantity = Math.max(1, Math.floor(Number(req.query.quantity || 2)));
+    const reservationId =
+      typeof req.query.reservationId === 'string' ? req.query.reservationId.trim() : undefined;
+
+    const ticket = paymentStore.tickets[ticketId];
+    if (!ticket) {
+      res.status(404).json({
+        success: false,
+        code: 'TICKET_NOT_FOUND',
+        message: 'Ticket category not found.',
+      });
+      return;
+    }
+
+    const tktTyped = ticket as unknown as TicketType;
+    const summary = computeTicketSeatSummary(tktTyped, { excludeReservationId: reservationId });
+    const allocCheck = findBestSeatAllocation(tktTyped, requestedQuantity, {
+      excludeReservationId: reservationId,
+    });
+    const customerDisplay = formatCustomerSeatAvailabilityHeadline(tktTyped, requestedQuantity, {
+      excludeReservationId: reservationId,
+    });
+
+    res.json({
+      success: true,
+      ticketId: ticket.id,
+      eventId: ticket.eventId,
+      seatingArea: ticket.section,
+      requestedQuantity,
+      canAllocate: allocCheck.canAllocate,
+      isSeatedTogether: allocCheck.isSeatedTogether,
+      headline: customerDisplay.headline,
+      sublabel: customerDisplay.sublabel,
+      togetherBadges: customerDisplay.togetherBadges,
+      maxTogetherQuantity: summary.maxTogetherQuantity,
+      maxAllocatableQuantity: summary.maxAllocatableQuantity,
+      availableSeats: summary.availableSeats,
+      totalSeats: summary.totalSeats,
+    });
+  });
+
+  // Authoritative Automatic Seat Block Allocation Endpoint (Backend Engine)
+  app.post('/api/seats/allocate', (req, res) => {
+    cleanupExpiredServerReservations();
+    const {
+      eventId,
+      ticketId,
+      requestedQuantity: rawQuantity,
+      reservationId: rawReservationId,
+      customerEmail,
+      dryRun,
+    } = req.body || {};
+
+    const cleanTicketId = typeof ticketId === 'string' ? ticketId.trim() : '';
+    const requestedQuantity = Math.floor(Number(rawQuantity || 0));
+
+    if (!cleanTicketId || !Number.isFinite(requestedQuantity) || requestedQuantity < 1) {
+      res.status(400).json({
+        success: false,
+        allocationStatus: 'INVALID_REQUEST',
+        message: 'Valid ticketId and requestedQuantity (>= 1) are required.',
+      });
+      return;
+    }
+
+    const ticket = paymentStore.tickets[cleanTicketId];
+    if (!ticket) {
+      res.status(404).json({
+        success: false,
+        allocationStatus: 'TICKET_NOT_FOUND',
+        message: 'Ticket category was not found in server inventory.',
+      });
+      return;
+    }
+
+    const tktTyped = ticket as unknown as TicketType;
+    const reservationId =
+      typeof rawReservationId === 'string' && rawReservationId.trim()
+        ? rawReservationId.trim()
+        : `res-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const reservationReference = `RES-AUTO-${Math.floor(10000 + Math.random() * 90000)}`;
+    const reservationExpiry = new Date(Date.now() + RESERVATION_TTL_MS).toISOString();
+
+    if (dryRun) {
+      const check = findBestSeatAllocation(tktTyped, requestedQuantity, {
+        excludeReservationId: reservationId,
+      });
+      res.status(check.canAllocate ? 200 : 409).json({
+        success: check.canAllocate,
+        eventId: eventId || ticket.eventId,
+        ticketId: ticket.id,
+        seatingArea: check.primaryGrandstand || ticket.section,
+        section: check.primarySection || ticket.section,
+        blockName: check.primaryBlockName || null,
+        allocatedSeatIds: check.allocatedSeatIds,
+        seatNumbers: check.allocatedSeats.map((s) => s.seatNumber),
+        isSeatedTogether: check.isSeatedTogether,
+        reservationId,
+        reservationExpiry,
+        allocationStatus: check.canAllocate ? 'ELIGIBLE' : 'UNAVAILABLE',
+        message: check.reason || `${requestedQuantity} seats available together — ${ticket.section}`,
+        summary: check.summary,
+      });
+      return;
+    }
+
+    const holdRes = allocateAndHoldSeatsOnTicket(tktTyped, requestedQuantity, {
+      reservationId,
+      reservationReference,
+      expiresAt: reservationExpiry,
+      customerEmail: typeof customerEmail === 'string' ? customerEmail : undefined,
+    });
+
+    if (!holdRes.success) {
+      res.status(409).json({
+        success: false,
+        eventId: eventId || ticket.eventId,
+        ticketId: ticket.id,
+        seatingArea: ticket.section,
+        section: ticket.section,
+        allocatedSeatIds: [],
+        seatNumbers: [],
+        reservationId: null,
+        reservationExpiry: null,
+        allocationStatus: 'UNAVAILABLE',
+        message: holdRes.error,
+        summary: holdRes.summary,
+      });
+      return;
+    }
+
+    ticket.availableQuantity = holdRes.updatedTicket.availableQuantity;
+    ticket.capacity = holdRes.updatedTicket.capacity;
+    ticket.status = holdRes.updatedTicket.status;
+    ticket.seatBlocks = holdRes.updatedTicket.seatBlocks;
+    savePaymentStoreToDisk();
+    void syncTicketToFirestore(ticket);
+
+    res.json({
+      success: true,
+      eventId: eventId || ticket.eventId,
+      ticketId: ticket.id,
+      seatingArea: holdRes.allocatedSeats[0]?.grandstand || ticket.section,
+      section: holdRes.allocatedSeats[0]?.section || ticket.section,
+      blockName: holdRes.allocatedSeats[0]?.blockName || null,
+      allocatedSeatIds: holdRes.allocatedSeatIds,
+      seatNumbers: holdRes.allocatedSeats.map((s) => s.seatNumber),
+      isSeatedTogether: holdRes.isSeatedTogether,
+      reservationId,
+      reservationExpiry,
+      allocationStatus: 'RESERVED',
+      summary: holdRes.summary,
     });
   });
 
@@ -1840,7 +2151,19 @@ async function startServer() {
             availableQuantity: Math.max(0, Number(snapTicket.availableQuantity ?? 0)),
             status: Number(snapTicket.availableQuantity ?? 0) <= 0 ? 'sold_out' : 'available',
             maxPerOrder: Math.max(1, Number(snapTicket.maxPerOrder || 8)),
+            isAssignedSeating: snapTicket.isAssignedSeating !== false,
+            ...(Array.isArray(snapTicket.seatBlocks) ? { seatBlocks: snapTicket.seatBlocks } : {}),
+            ...(snapTicket.seatAllocationRules ? { seatAllocationRules: snapTicket.seatAllocationRules } : {}),
           };
+        } else if (
+          snapTicket &&
+          typeof snapTicket.id === 'string' &&
+          paymentStore.tickets[snapTicket.id] &&
+          Array.isArray(snapTicket.seatBlocks) &&
+          !paymentStore.tickets[snapTicket.id].seatBlocks
+        ) {
+          paymentStore.tickets[snapTicket.id].seatBlocks = snapTicket.seatBlocks;
+          paymentStore.tickets[snapTicket.id].seatAllocationRules = snapTicket.seatAllocationRules;
         }
       }
     }
@@ -1977,19 +2300,54 @@ async function startServer() {
         return;
       }
 
-      // If client already deducted stock in Firestore during reserveItemsForCart, account for that active hold
-      const effectiveAvailable =
-        reuseExistingServerHold || clientStockAlreadyDeducted
-          ? catalogTicket.availableQuantity + cumulativeQty
-          : catalogTicket.availableQuantity;
+      // If ticket uses Admin-configured seatBlocks, validate contiguous seat block allocation
+      const tktTyped = catalogTicket as unknown as TicketType;
+      let prevalidatedAllocatedSeats: AllocatedSeatRecord[] | undefined = Array.isArray(rawItem.allocatedSeats)
+        ? rawItem.allocatedSeats
+        : undefined;
+      let prevalidatedAllocatedSeatIds: string[] | undefined = Array.isArray(rawItem.allocatedSeatIds)
+        ? rawItem.allocatedSeatIds
+        : undefined;
 
-      if (effectiveAvailable < cumulativeQty) {
-        res.status(409).json({
-          success: false,
-          code: 'INSUFFICIENT_INVENTORY',
-          message: `Insufficient inventory for ${catalogTicket.name}. Available: ${Math.max(0, catalogTicket.availableQuantity)}, requested: ${cumulativeQty}.`,
-        });
-        return;
+      if (hasActiveSeatBlocks(tktTyped)) {
+        const alreadyHeldOnClient =
+          clientStockAlreadyDeducted &&
+          Array.isArray(prevalidatedAllocatedSeatIds) &&
+          prevalidatedAllocatedSeatIds.length === quantity;
+
+        if (!alreadyHeldOnClient) {
+          const seatCheck = findBestSeatAllocation(tktTyped, cumulativeQty, {
+            excludeReservationId:
+              typeof clientReservationId === 'string' ? clientReservationId : undefined,
+          });
+          if (!seatCheck.canAllocate) {
+            res.status(409).json({
+              success: false,
+              code: 'INSUFFICIENT_SEAT_BLOCK_INVENTORY',
+              message:
+                seatCheck.reason ||
+                `Unable to allocate ${cumulativeQty} contiguous seat(s) for ${catalogTicket.name}.`,
+            });
+            return;
+          }
+          prevalidatedAllocatedSeats = seatCheck.allocatedSeats.slice(-quantity);
+          prevalidatedAllocatedSeatIds = prevalidatedAllocatedSeats.map((s) => s.seatId);
+        }
+      } else {
+        // Quantity-based inventory validation (General Admission or tickets without seatBlocks)
+        const effectiveAvailable =
+          reuseExistingServerHold || clientStockAlreadyDeducted
+            ? catalogTicket.availableQuantity + cumulativeQty
+            : catalogTicket.availableQuantity;
+
+        if (effectiveAvailable < cumulativeQty) {
+          res.status(409).json({
+            success: false,
+            code: 'INSUFFICIENT_INVENTORY',
+            message: `Insufficient inventory for ${catalogTicket.name}. Available: ${Math.max(0, catalogTicket.availableQuantity)}, requested: ${cumulativeQty}.`,
+          });
+          return;
+        }
       }
 
       authoritativeItems.push({
@@ -2002,10 +2360,10 @@ async function startServer() {
         ticketName: catalogTicket.name,
         category: catalogTicket.category,
         raceDay: catalogTicket.raceDay,
-        section: rawItem.seatDetails
-          ? `${catalogTicket.section} - Row ${rawItem.seatDetails.row}, Seat ${rawItem.seatDetails.seatNumber}`
-          : catalogTicket.section,
+        section: catalogTicket.section,
         seatDetails: rawItem.seatDetails,
+        allocatedSeatIds: prevalidatedAllocatedSeatIds,
+        allocatedSeats: prevalidatedAllocatedSeats,
         // Strictly use authoritative server price, never frontend unitPrice
         unitPrice: catalogTicket.price,
         fee: 0,
@@ -2058,10 +2416,8 @@ async function startServer() {
     // Verify Stripe configuration before mutating inventory (or roll back immediately on failure)
     const stripe = getStripeClient();
     const stripeDiag = getStripeDiagnostics();
-    const isTestHeaderBypass =
-      req.headers['x-mastro-test-checkout'] === 'true' && !stripeDiag.configured;
 
-    if (!stripe && !isTestHeaderBypass) {
+    if (!stripe) {
       res.status(503).json({
         success: false,
         code: 'STRIPE_NOT_CONFIGURED',
@@ -2099,13 +2455,37 @@ async function startServer() {
         for (const [tktId, qty] of requestedTicketTotals.entries()) {
           const tkt = paymentStore.tickets[tktId];
           if (tkt) {
-            tkt.availableQuantity = Math.max(0, tkt.availableQuantity - qty);
-            tkt.status =
-              tkt.availableQuantity <= 0
-                ? 'sold_out'
-                : tkt.availableQuantity < 30
-                  ? 'low_inventory'
-                  : 'available';
+            if (hasActiveSeatBlocks(tkt as unknown as TicketType)) {
+              const held = allocateAndHoldSeatsOnTicket(tkt as unknown as TicketType, qty, {
+                reservationId: resId,
+                reservationReference: resRef,
+                expiresAt: reservationExpiresAt,
+                customerEmail,
+              });
+              if (held.success) {
+                tkt.availableQuantity = held.updatedTicket.availableQuantity;
+                tkt.capacity = held.updatedTicket.capacity;
+                tkt.status = held.updatedTicket.status;
+                tkt.seatBlocks = held.updatedTicket.seatBlocks;
+                let offset = 0;
+                for (const item of authoritativeItems) {
+                  if (item.ticketTypeId === tktId && !item.isAddon) {
+                    const slice = held.allocatedSeats.slice(offset, offset + item.quantity);
+                    offset += item.quantity;
+                    item.allocatedSeats = slice;
+                    item.allocatedSeatIds = slice.map((s) => s.seatId);
+                  }
+                }
+              }
+            } else {
+              tkt.availableQuantity = Math.max(0, tkt.availableQuantity - qty);
+              tkt.status =
+                tkt.availableQuantity <= 0
+                  ? 'sold_out'
+                  : tkt.availableQuantity < 30
+                    ? 'low_inventory'
+                    : 'available';
+            }
             void syncTicketToFirestore(tkt);
           }
         }
@@ -2246,44 +2626,35 @@ async function startServer() {
     };
 
     try {
-      let sessionId: string;
-      let sessionUrl: string;
+      // Stripe requires expires_at to be at least 30 minutes in the future
+      const stripeExpiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 60;
 
-      if (stripe) {
-        // Stripe requires expires_at to be at least 30 minutes in the future
-        const stripeExpiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 60;
-
-        const session = await stripe.checkout.sessions.create(
-          {
-            mode: 'payment',
-            customer_email: customerEmail,
-            client_reference_id: orderId,
-            line_items: stripeLineItems,
+      const session = await stripe.checkout.sessions.create(
+        {
+          mode: 'payment',
+          customer_email: customerEmail,
+          client_reference_id: orderId,
+          line_items: stripeLineItems,
+          metadata: sessionMetadata,
+          payment_intent_data: {
+            description: `MastroTickets Order ${orderNumber} (${authoritativeItems[0]?.eventName || 'Event'})`,
             metadata: sessionMetadata,
-            payment_intent_data: {
-              description: `MastroTickets Order ${orderNumber} (${authoritativeItems[0]?.eventName || 'F1 GP'})`,
-              metadata: sessionMetadata,
-            },
-            success_url: successUrl,
-            cancel_url: cancelUrl,
-            expires_at: stripeExpiresAtUnix,
           },
-          idempotencyKey
-            ? { idempotencyKey: `mastro_cs_${idempotencyKey.slice(0, 120)}` }
-            : undefined
-        );
+          success_url: successUrl,
+          cancel_url: cancelUrl,
+          expires_at: stripeExpiresAtUnix,
+        },
+        idempotencyKey
+          ? { idempotencyKey: `mastro_cs_${idempotencyKey.slice(0, 120)}` }
+          : undefined
+      );
 
-        if (!session.url) {
-          throw new Error('Stripe did not return a hosted Checkout Session URL.');
-        }
-
-        sessionId = session.id;
-        sessionUrl = session.url;
-      } else {
-        // Internal automated verification test session (only reachable when x-mastro-test-checkout header is sent in unconfigured test container)
-        sessionId = `cs_test_${crypto.randomBytes(16).toString('hex')}`;
-        sessionUrl = `${appBaseUrl}/order-confirmed/${encodeURIComponent(orderId)}?session_id=${encodeURIComponent(sessionId)}`;
+      if (!session.url) {
+        throw new Error('Stripe did not return a hosted Checkout Session URL.');
       }
+
+      const sessionId = session.id;
+      const sessionUrl = session.url;
 
       pendingOrder.stripeSessionId = sessionId;
       pendingOrder.paymentId = sessionId;
@@ -2628,16 +2999,17 @@ async function startServer() {
         if (item.isAddon) continue;
         const tkt = paymentStore.tickets[item.ticketTypeId];
         if (tkt) {
-          tkt.availableQuantity = Math.min(
-            tkt.capacity || tkt.availableQuantity + item.quantity,
-            tkt.availableQuantity + item.quantity
-          );
-          tkt.status =
-            tkt.availableQuantity <= 0
-              ? 'sold_out'
-              : tkt.availableQuantity < 30
-                ? 'low_inventory'
-                : 'available';
+          const restocked = releaseSoldSeatsOnTicketForRefund(tkt as unknown as TicketType, {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            fallbackQuantityToRestore: item.quantity,
+          });
+          tkt.availableQuantity = restocked.updatedTicket.availableQuantity;
+          tkt.capacity = restocked.updatedTicket.capacity;
+          tkt.status = restocked.updatedTicket.status;
+          if (restocked.updatedTicket.seatBlocks) {
+            tkt.seatBlocks = restocked.updatedTicket.seatBlocks;
+          }
           void syncTicketToFirestore(tkt);
         }
       }

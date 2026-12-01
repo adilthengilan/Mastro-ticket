@@ -3,6 +3,12 @@ import { useStore } from '../services/store';
 import { TicketType, EVENT_TYPE_LABELS } from '../types';
 import { TicketQuantityModal } from '../components/TicketQuantityModal';
 import {
+  findBestSeatAllocation,
+  formatCustomerSeatAvailabilityHeadline,
+  computeTicketSeatSummary,
+  hasActiveSeatBlocks,
+} from '../services/seatAllocationEngine';
+import {
   Calendar,
   MapPin,
   Clock,
@@ -70,6 +76,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     refreshLiveInventory,
     reserveAndSelectTicket,
     isInventoryLoading,
+    activeReservation,
   } = useStore();
 
   const event = events.find((e) => e.slug === slug) || events[0];
@@ -221,49 +228,81 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
     [eventTickets, selectedDayTab, selectedCategoryTab]
   );
 
+  const getMaxAllocatableForTicket = useCallback(
+    (t: TicketType): number => {
+      if (t.status === 'sold_out') return 0;
+      const maxOrder = Math.max(1, t.maxPerOrder || 8);
+      if (hasActiveSeatBlocks(t)) {
+        const summary = computeTicketSeatSummary(t);
+        if (summary.availableSeats <= 0) return 0;
+        const allowSplit = t.seatAllocationRules?.allowSplitAcrossBlocks === true;
+        const maxFromBlocks = allowSplit ? summary.availableSeats : summary.maxTogetherQuantity;
+        return Math.min(maxOrder, maxFromBlocks);
+      }
+      if (t.availableQuantity <= 0) return 0;
+      return Math.min(t.availableQuantity, maxOrder);
+    },
+    []
+  );
+
   const maxSelectableForEvent = useMemo(() => {
     if (eventTickets.length === 0) return 0;
-    return eventTickets.reduce((max, t) => {
-      if (t.status === 'sold_out' || t.availableQuantity <= 0) return max;
-      const cap = Math.min(t.availableQuantity, Math.max(1, t.maxPerOrder || 8));
-      return Math.max(max, cap);
-    }, 0);
-  }, [eventTickets]);
+    return eventTickets.reduce((max, t) => Math.max(max, getMaxAllocatableForTicket(t)), 0);
+  }, [eventTickets, getMaxAllocatableForTicket]);
 
   const maxAvailableInCurrentFilter = useMemo(() => {
-    return sessionFilteredTickets.reduce((max, t) => {
-      if (t.status === 'sold_out' || t.availableQuantity <= 0) return max;
-      const cap = Math.min(t.availableQuantity, Math.max(1, t.maxPerOrder || 8));
-      return Math.max(max, cap);
-    }, 0);
-  }, [sessionFilteredTickets]);
+    return sessionFilteredTickets.reduce(
+      (max, t) => Math.max(max, getMaxAllocatableForTicket(t)),
+      0
+    );
+  }, [sessionFilteredTickets, getMaxAllocatableForTicket]);
 
   const eligibleTickets = useMemo(() => {
-    return sessionFilteredTickets.filter(
-      (t) =>
-        t.status !== 'sold_out' &&
-        t.availableQuantity >= requestedQuantity &&
-        requestedQuantity <= Math.max(1, t.maxPerOrder || 8)
-    );
-  }, [sessionFilteredTickets, requestedQuantity]);
+    return sessionFilteredTickets.filter((t) => {
+      if (t.status === 'sold_out') return false;
+      const check = findBestSeatAllocation(t, requestedQuantity, {
+        excludeReservationId: activeReservation?.reservationId,
+      });
+      return check.canAllocate;
+    });
+  }, [sessionFilteredTickets, requestedQuantity, activeReservation?.reservationId]);
+
+  // Categories that still have seats in stock, but not enough seats together in one block for requestedQuantity
+  const splitRestrictedCategories = useMemo(() => {
+    return sessionFilteredTickets.filter((t) => {
+      if (t.status === 'sold_out') return false;
+      const summary = computeTicketSeatSummary(t);
+      if (summary.availableSeats <= 0 || summary.maxTogetherQuantity <= 0) return false;
+      const check = findBestSeatAllocation(t, requestedQuantity, {
+        excludeReservationId: activeReservation?.reservationId,
+      });
+      return !check.canAllocate && summary.maxTogetherQuantity < requestedQuantity;
+    });
+  }, [sessionFilteredTickets, requestedQuantity, activeReservation?.reservationId]);
 
   useEffect(() => {
     if (!confirmingTicket) return;
     const liveMatch = eventTickets.find((t) => t.id === confirmingTicket.id);
-    if (
-      !liveMatch ||
-      liveMatch.status === 'sold_out' ||
-      liveMatch.availableQuantity < requestedQuantity
-    ) {
-      const avail = liveMatch ? liveMatch.availableQuantity : 0;
+    if (!liveMatch || liveMatch.status === 'sold_out') {
       setConfirmingTicket(null);
       setStockAlert(
-        `Inventory changed while you were reviewing "${confirmingTicket.name}". Only ${avail} ticket(s) remain, which is fewer than your requested ${requestedQuantity}. Available options have been refreshed.`
+        `Inventory changed while you were reviewing "${confirmingTicket.name}". Available options have been refreshed.`
+      );
+      return;
+    }
+    const allocCheck = findBestSeatAllocation(liveMatch, requestedQuantity, {
+      excludeReservationId: activeReservation?.reservationId,
+    });
+    if (!allocCheck.canAllocate) {
+      setConfirmingTicket(null);
+      setStockAlert(
+        allocCheck.reason ||
+          `Inventory changed while you were reviewing "${confirmingTicket.name}". Available options have been refreshed.`
       );
     } else if (liveMatch.availableQuantity !== confirmingTicket.availableQuantity) {
       setConfirmingTicket(liveMatch);
     }
-  }, [eventTickets, confirmingTicket, requestedQuantity]);
+  }, [eventTickets, confirmingTicket, requestedQuantity, activeReservation?.reservationId]);
 
   if (!event) {
     return (
@@ -298,14 +337,16 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
       const freshMatch =
         freshList.find((t) => t.id === confirmingTicket.id) ||
         tickets.find((t) => t.id === confirmingTicket.id);
-      if (
-        !freshMatch ||
-        freshMatch.status === 'sold_out' ||
-        freshMatch.availableQuantity < qty
-      ) {
+      const check = freshMatch
+        ? findBestSeatAllocation(freshMatch, qty, {
+            excludeReservationId: activeReservation?.reservationId,
+          })
+        : null;
+      if (!freshMatch || freshMatch.status === 'sold_out' || !check?.canAllocate) {
         setConfirmingTicket(null);
         setStockAlert(
-          `"${confirmingTicket.name}" does not have ${qty} tickets available (${freshMatch?.availableQuantity ?? 0} remaining). Please pick from the updated available options below.`
+          check?.reason ||
+            `"${confirmingTicket.name}" does not have ${qty} contiguous seats available together. Please pick from the updated available options below.`
         );
       } else {
         setConfirmingTicket(freshMatch);
@@ -324,19 +365,21 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
         tickets.find((t) => t.id === ticket.id) ||
         ticket;
 
-      if (
-        liveTicket.status === 'sold_out' ||
-        liveTicket.availableQuantity < requestedQuantity
-      ) {
+      if (requestedQuantity > Math.max(1, liveTicket.maxPerOrder || 8)) {
         setStockAlert(
-          `Sorry, "${liveTicket.name}" now has only ${liveTicket.availableQuantity} ticket(s) available, which is not enough for your request of ${requestedQuantity}. Available categories have been updated.`
+          `Maximum ${liveTicket.maxPerOrder || 8} tickets per order are allowed for "${liveTicket.name}". Please reduce your ticket quantity.`
         );
         return;
       }
 
-      if (requestedQuantity > Math.max(1, liveTicket.maxPerOrder || 8)) {
+      const allocationCheck = findBestSeatAllocation(liveTicket, requestedQuantity, {
+        excludeReservationId: activeReservation?.reservationId,
+      });
+
+      if (liveTicket.status === 'sold_out' || !allocationCheck.canAllocate) {
         setStockAlert(
-          `Maximum ${liveTicket.maxPerOrder || 8} tickets per order are allowed for "${liveTicket.name}". Please reduce your ticket quantity.`
+          allocationCheck.reason ||
+            `Sorry, "${liveTicket.name}" cannot allocate ${requestedQuantity} ticket(s) together from live inventory. Available categories have been updated.`
         );
         return;
       }
@@ -444,12 +487,10 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
       if (s.matchDate) specs.push({ label: 'Match Date', value: s.matchDate });
       if (s.matchTime) specs.push({ label: 'Kickoff / Start', value: s.matchTime });
       if (s.stand) specs.push({ label: 'Stand', value: s.stand });
-      if (s.row || s.seatNumber) {
+      if (s.row) {
         specs.push({
-          label: 'Row / Seat',
-          value: [s.row ? `Row ${s.row}` : '', s.seatNumber ? `Seat ${s.seatNumber}` : '']
-            .filter(Boolean)
-            .join(' · '),
+          label: 'Row',
+          value: `Row ${s.row}`,
         });
       }
       if (s.hospitalityPackage) specs.push({ label: 'Hospitality', value: s.hospitalityPackage });
@@ -693,17 +734,17 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                   <div className="space-y-1 max-w-md mx-auto">
                     <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide">
                       No Categories Have {requestedQuantity}{' '}
-                      {requestedQuantity === 1 ? 'Ticket' : 'Tickets'} Available
+                      {requestedQuantity === 1 ? 'Seat' : 'Seats'} Available Together
                     </h3>
                     <p className="text-xs text-[#64748B] font-sans leading-relaxed">
                       {maxAvailableInCurrentFilter > 0 ? (
                         <>
-                          The maximum available in a single category for this filter is{' '}
+                          The maximum available together in a single booking for this filter is{' '}
                           <strong className="text-[#0B1F3A] font-mono">
                             {maxAvailableInCurrentFilter}
                           </strong>{' '}
-                          {maxAvailableInCurrentFilter === 1 ? 'ticket' : 'tickets'}. Lower your
-                          quantity to see eligible categories.
+                          {maxAvailableInCurrentFilter === 1 ? 'seat' : 'seats'}. Lower your
+                          quantity to see eligible categories seated together.
                         </>
                       ) : maxSelectableForEvent > 0 ? (
                         <>
@@ -711,7 +752,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                           <strong className="text-[#0B1F3A] font-mono">
                             {maxSelectableForEvent}
                           </strong>{' '}
-                          ticket(s) are available in other sessions for this event.
+                          seat(s) together are available in other sessions for this event.
                         </>
                       ) : (
                         <>
@@ -721,6 +762,46 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                       )}
                     </p>
                   </div>
+
+                  {splitRestrictedCategories.length > 0 && (
+                    <div className="max-w-lg mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 text-left space-y-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#123B67] block">
+                        Available Seated-Together Combinations
+                      </span>
+                      <div className="space-y-1.5">
+                        {splitRestrictedCategories.map((cat) => {
+                          const info = formatCustomerSeatAvailabilityHeadline(
+                            cat,
+                            cat.availableQuantity
+                          );
+                          const summary = computeTicketSeatSummary(cat);
+                          return (
+                            <div
+                              key={cat.id}
+                              className="flex items-center justify-between gap-2 text-xs bg-white border border-[#E2E8F0] rounded-lg px-3 py-2"
+                            >
+                              <div>
+                                <div className="font-bold text-[#0B1F3A]">{cat.name}</div>
+                                <div className="text-[11px] text-[#15803D] font-medium">
+                                  {info.headline}
+                                </div>
+                              </div>
+                              {summary.maxTogetherQuantity > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleConfirmQuantity(summary.maxTogetherQuantity)}
+                                  className="px-2.5 py-1.5 bg-[#123B67] hover:bg-[#1D5288] text-white text-[11px] font-semibold rounded transition-colors cursor-pointer shrink-0"
+                                >
+                                  Select {summary.maxTogetherQuantity}{' '}
+                                  {summary.maxTogetherQuantity === 1 ? 'Seat' : 'Seats'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                     {maxSelectableForEvent > 0 && (
@@ -761,7 +842,12 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     // STRICT MEDIA INDEPENDENCE: Only render ticket's own coverImage/imageUrl/packageImage, never inherit event.banner!
                     const ticketCoverSrc =
                       ticket.coverImage || ticket.imageUrl || ticket.packageImage || '';
-                    const isLowStock = ticket.availableQuantity <= 10;
+                    const seatSummary = computeTicketSeatSummary(ticket);
+                    const seatAvailInfo = formatCustomerSeatAvailabilityHeadline(
+                      ticket,
+                      requestedQuantity
+                    );
+                    const isLowStock = seatSummary.availableSeats <= 10;
                     const dynamicSpecs = getTicketDynamicSpecs(ticket);
                     const vatExcluded =
                       ticket.vatIncluded === false && Number(ticket.vatRate || 0) > 0;
@@ -821,16 +907,29 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                                   isLowStock ? 'text-[#B45309]' : 'text-[#15803D]'
                                 }`}
                               >
-                                {ticket.availableQuantity}{' '}
-                                {ticket.availableQuantity === 1
-                                  ? 'ticket available'
-                                  : 'tickets available'}
+                                {seatAvailInfo.headline}
                               </span>
                             </div>
 
                             <h3 className="font-sports font-bold text-xl text-[#0B1F3A] uppercase tracking-wide leading-snug">
                               {ticket.name}
                             </h3>
+
+                            {/* Customer-Facing Seated-Together Availability Banner (Never Exposes Seat Numbers) */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-[#15803D] text-[11px] font-semibold">
+                                <Check className="w-3 h-3 shrink-0" />
+                                <span>{seatAvailInfo.headline}</span>
+                              </span>
+                              {seatAvailInfo.togetherBadges.map((badge, bIdx) => (
+                                <span
+                                  key={bIdx}
+                                  className="inline-flex items-center px-2 py-0.5 rounded bg-[#F5F7FA] border border-[#E2E8F0] text-[#0B1F3A] text-[10px] font-mono font-semibold"
+                                >
+                                  {badge}
+                                </span>
+                              ))}
+                            </div>
 
                             {ticket.shortDescription && (
                               <p className="text-xs font-medium text-[#111827] font-sans">
@@ -971,7 +1070,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             className="w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                           >
                             <span>
-                              {isValidatingSelection ? 'Verifying Stock...' : 'Select Ticket'}
+                              {isValidatingSelection ? 'Verifying Seats...' : 'Select Ticket'}
                             </span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -1324,7 +1423,7 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     {confirmingTicket.section}
                   </p>
                   <p className="text-[11px] font-mono font-semibold text-[#15803D] mt-1">
-                    Live Stock Verified: {confirmingTicket.availableQuantity} tickets available
+                    {formatCustomerSeatAvailabilityHeadline(confirmingTicket, requestedQuantity).headline}
                   </p>
                 </div>
               </div>
