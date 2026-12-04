@@ -3,6 +3,7 @@ import { useStore } from '../services/store';
 import { GrandPrixCard } from '../components/GrandPrixCard';
 import { EventCardShimmer } from '../components/ShimmerSkeleton';
 import { Hero } from '../components/Hero';
+import { TrustBanner, TrustReviewsSection } from '../components/TrustReviewsSection';
 import { EVENT_TYPE_LABELS, EventTypeKind } from '../types';
 import {
   ShieldCheck,
@@ -107,6 +108,9 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
         navigate={navigate}
         onSearch={(query) => navigate(`/events?q=${encodeURIComponent(query)}`)}
       />
+
+      {/* 2. Verified Trust Banner (Trustpilot, Google Reviews, Buyer Guarantee & WhatsApp Concierge) */}
+      <TrustBanner />
 
       {/* Main Content Canvas */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12 sm:space-y-16">
@@ -445,6 +449,9 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate }) => {
             </div>
           </div>
         </section>
+
+        {/* VERIFIED TRUSTPILOT & GOOGLE REVIEWS + BUYER GUARANTEE */}
+        <TrustReviewsSection />
       </div>
     </div>
   );

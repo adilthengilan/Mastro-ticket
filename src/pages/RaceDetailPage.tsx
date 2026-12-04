@@ -3,10 +3,12 @@ import { useStore } from '../services/store';
 import { TicketType, EVENT_TYPE_LABELS } from '../types';
 import { TicketQuantityModal } from '../components/TicketQuantityModal';
 import { TicketCardShimmer } from '../components/ShimmerSkeleton';
+import { TrustBanner, TrustReviewsSection } from '../components/TrustReviewsSection';
 import {
   findBestSeatAllocation,
   computeTicketSeatSummary,
   hasActiveSeatBlocks,
+  getTicketFlags,
 } from '../services/seatAllocationEngine';
 import {
   Calendar,
@@ -231,7 +233,8 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
 
   const getMaxAllocatableForTicket = useCallback(
     (t: TicketType): number => {
-      if (t.status === 'sold_out') return 0;
+      const flags = getTicketFlags(t);
+      if (t.status === 'sold_out' || flags.outOfStock) return 0;
       const maxOrder = Math.max(1, t.maxPerOrder || 8);
       if (hasActiveSeatBlocks(t)) {
         const summary = computeTicketSeatSummary(t);
@@ -260,7 +263,10 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
 
   const eligibleTickets = useMemo(() => {
     return sessionFilteredTickets.filter((t) => {
-      if (t.status === 'sold_out') return false;
+      const flags = getTicketFlags(t);
+      if (t.status === 'sold_out' || flags.outOfStock) {
+        return !flags.hideWhenOutOfStock;
+      }
       const check = findBestSeatAllocation(t, requestedQuantity, {
         excludeReservationId: activeReservation?.reservationId,
       });
@@ -502,6 +508,9 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
         </div>
       </div>
 
+      {/* Verified Trust Banner Strip */}
+      <TrustBanner compact />
+
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Main Content Area (Smart Filtered Tickets & Event Details) */}
@@ -715,11 +724,23 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                     const unitPriceWithVat = vatExcluded
                       ? Number((ticket.price * (1 + vatRate / 100)).toFixed(2))
                       : ticket.price;
+                    const flags = getTicketFlags(ticket);
+                    const isOutOfStock =
+                      ticket.status === 'sold_out' ||
+                      flags.outOfStock ||
+                      Number(ticket.availableQuantity ?? 0) <= 0;
+                    const isLimitedOnly =
+                      !isOutOfStock &&
+                      (flags.limitedTicketsOnly || ticket.status === 'low_inventory');
 
                     return (
                       <div
                         key={ticket.id}
-                        className="bg-white border border-[#E2E8F0] hover:border-[#123B67]/50 rounded-xl overflow-hidden shadow-xs transition-all flex flex-col md:flex-row"
+                        className={`bg-white border rounded-xl overflow-hidden shadow-xs transition-all flex flex-col md:flex-row ${
+                          isOutOfStock
+                            ? 'border-[#CBD5E1] opacity-80'
+                            : 'border-[#E2E8F0] hover:border-[#123B67]/50'
+                        }`}
                       >
                         {/* Ticket Independent Cover Image (Clean styled placeholder if none uploaded) */}
                         <div className="md:w-52 lg:w-56 shrink-0 bg-[#0B1F3A] relative overflow-hidden aspect-[16/10] md:aspect-auto">
@@ -727,7 +748,9 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             <img
                               src={ticketCoverSrc}
                               alt={ticket.name}
-                              className="w-full h-full object-cover object-center"
+                              className={`w-full h-full object-cover object-center ${
+                                isOutOfStock ? 'grayscale' : ''
+                              }`}
                               referrerPolicy="no-referrer"
                             />
                           ) : (
@@ -744,6 +767,16 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                           <div className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-[#0B1F3A]/90 text-white text-[10px] font-bold uppercase tracking-wider rounded">
                             {ticket.raceDay}
                           </div>
+                          {isOutOfStock && (
+                            <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 bg-[#B91C1C] text-white text-[10px] font-bold uppercase tracking-wider rounded shadow-xs">
+                              Out of Stock
+                            </div>
+                          )}
+                          {isLimitedOnly && (
+                            <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 bg-[#D97706] text-white text-[10px] font-bold uppercase tracking-wider rounded shadow-xs">
+                              Limited Tickets Only
+                            </div>
+                          )}
                         </div>
 
                         {/* Middle: Ticket Details & Features Only */}
@@ -760,6 +793,26 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                                     {ticket.raceDay}
                                   </span>
                                 </>
+                              )}
+                              {isOutOfStock && (
+                                <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[#B91C1C] text-[10px] font-bold uppercase tracking-wider">
+                                  Out of Stock
+                                </span>
+                              )}
+                              {isLimitedOnly && (
+                                <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[#B45309] text-[10px] font-bold uppercase tracking-wider">
+                                  Limited Tickets Only
+                                </span>
+                              )}
+                              {!isOutOfStock && flags.sellingFast && (
+                                <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-[#E11D48] text-[10px] font-bold uppercase tracking-wider">
+                                  Selling Fast
+                                </span>
+                              )}
+                              {!isOutOfStock && flags.bestValue && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#15803D] text-[10px] font-bold uppercase tracking-wider">
+                                  Best Value
+                                </span>
                               )}
                             </div>
 
@@ -885,19 +938,29 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={isValidatingSelection}
-                            onClick={() => void handleSelectCategory(ticket)}
-                            className={`w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-75 ${
-                              isValidatingSelection ? 'mastro-shimmer-button' : ''
-                            }`}
-                          >
-                            <span>
-                              {isValidatingSelection ? 'Verifying Ticket...' : 'Select Ticket'}
-                            </span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
+                          {isOutOfStock ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="w-full py-2.5 px-4 bg-[#E2E8F0] text-[#64748B] text-xs font-bold uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 cursor-not-allowed"
+                            >
+                              <span>Out of Stock</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isValidatingSelection}
+                              onClick={() => void handleSelectCategory(ticket)}
+                              className={`w-full py-2.5 px-4 bg-[#123B67] hover:bg-[#1D5288] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-75 ${
+                                isValidatingSelection ? 'mastro-shimmer-button' : ''
+                              }`}
+                            >
+                              <span>
+                                {isValidatingSelection ? 'Verifying Ticket...' : 'Select Ticket'}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1159,22 +1222,37 @@ export const RaceDetailPage: React.FC<RaceDetailPageProps> = ({ slug, navigate }
             )}
 
             {/* Concierge Support Box */}
-            <div className="bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-5 text-center shadow-xs">
-              <h4 className="font-sports font-bold text-base text-[#0B1F3A] uppercase tracking-wide mb-1">
+            <div className="bg-[#F5F7FA] border border-[#E2E8F0] rounded-xl p-5 text-center shadow-xs space-y-2.5">
+              <h4 className="font-sports font-bold text-base text-[#0B1F3A] uppercase tracking-wide">
                 Need Assistance with Bookings?
               </h4>
-              <p className="text-xs text-[#64748B] mb-3.5 font-sans">
+              <p className="text-xs text-[#64748B] font-sans">
                 Our MastroTickets concierge desk is available to assist with group allocations, VIP hospitality packages, and mobile ticket transfers.
               </p>
+              <a
+                href={`https://wa.me/971588967713?text=${encodeURIComponent(
+                  `Hello Mastrotickets! I need assistance booking tickets for ${event.name}.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              >
+                <span>Need Support? Chat With Us</span>
+              </a>
               <button
                 type="button"
                 onClick={() => navigate('/help')}
-                className="w-full py-2 bg-[#123B67] hover:bg-[#1D5288] text-white font-semibold text-xs uppercase tracking-wider rounded transition-colors cursor-pointer shadow-xs"
+                className="w-full py-2 bg-[#123B67] hover:bg-[#1D5288] text-white font-semibold text-xs uppercase tracking-wider rounded-lg transition-colors cursor-pointer shadow-xs"
               >
                 Contact Concierge Desk
               </button>
             </div>
           </div>
+        </div>
+
+        {/* Verified Trustpilot & Google Customer Reviews */}
+        <div className="mt-12">
+          <TrustReviewsSection />
         </div>
       </div>
 

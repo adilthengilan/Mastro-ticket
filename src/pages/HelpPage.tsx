@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Mail, Phone, MapPin, ChevronDown, ChevronUp, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Mail, MapPin, ChevronDown, ChevronUp, CheckCircle2 } from 'lucide-react';
 
 interface HelpPageProps {
   navigate: (path: string) => void;
@@ -119,9 +119,55 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
                 <Mail className="w-4 h-4 text-[#123B67] shrink-0" />
                 <span>concierge@mastrotickets.co</span>
               </div>
-              <div className="flex items-center gap-3">
-                <Phone className="w-4 h-4 text-[#123B67] shrink-0" />
-                <span>+36 1 550 7400 (Mon–Sun 09:00–20:00 CET)</span>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href="https://www.instagram.com/mastrotickets"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#E2E8F0] text-[#0B1F3A] font-semibold text-xs transition-colors"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-3.5 h-3.5 text-[#E1306C]"
+                    aria-hidden="true"
+                  >
+                    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                  </svg>
+                  <span>Instagram: @mastrotickets</span>
+                </a>
+                <a
+                  href="https://www.facebook.com/mastrotickets"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#E2E8F0] text-[#0B1F3A] font-semibold text-xs transition-colors"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-3.5 h-3.5 text-[#1877F2]"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+                  </svg>
+                  <span>Facebook: @mastrotickets</span>
+                </a>
+              </div>
+              <div className="pt-2">
+                <a
+                  href={`https://wa.me/971588967713?text=${encodeURIComponent('Hello Mastrotickets Support! I need assistance with event tickets.')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-xs"
+                >
+                  <span>Need support? Chat with us</span>
+                </a>
               </div>
             </div>
           </div>

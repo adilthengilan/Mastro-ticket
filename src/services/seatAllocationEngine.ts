@@ -453,6 +453,185 @@ export function reconcileSeatBlocksWithTargetQuantity(
   return workingBlocks;
 }
 
+export interface TicketAdminFlags {
+  limitedTicketsOnly: boolean;
+  outOfStock: boolean;
+  sellingFast: boolean;
+  bestValue: boolean;
+  hideWhenOutOfStock: boolean;
+  statusOverride?: 'available' | 'low_inventory' | 'sold_out';
+}
+
+const FLAG_KEYS = {
+  LIMITED: '__flag_limited_only',
+  OUT_OF_STOCK: '__flag_out_of_stock',
+  SELLING_FAST: '__flag_selling_fast',
+  BEST_VALUE: '__flag_best_value',
+  HIDE_OUT_OF_STOCK: '__flag_hide_out_of_stock',
+  STATUS_OVERRIDE: '__flag_status_override',
+} as const;
+
+export function isInternalFlagAttribute(attr?: { label?: string } | null): boolean {
+  return Boolean(attr?.label && attr.label.startsWith('__flag_'));
+}
+
+export function getPublicCustomAttributes(
+  attrs?: { label: string; value: string }[]
+): { label: string; value: string }[] {
+  if (!Array.isArray(attrs)) return [];
+  return attrs.filter((a) => a && !isInternalFlagAttribute(a));
+}
+
+export function getTicketFlags(
+  ticket?: Pick<TicketType, 'status' | 'availableQuantity' | 'customAttributes'> | null
+): TicketAdminFlags {
+  if (!ticket) {
+    return {
+      limitedTicketsOnly: false,
+      outOfStock: false,
+      sellingFast: false,
+      bestValue: false,
+      hideWhenOutOfStock: false,
+    };
+  }
+  const map = new Map<string, string>();
+  if (Array.isArray(ticket.customAttributes)) {
+    for (const attr of ticket.customAttributes) {
+      if (attr && typeof attr.label === 'string' && attr.label.startsWith('__flag_')) {
+        map.set(attr.label, String(attr.value || ''));
+      }
+    }
+  }
+
+  const rawOverride = map.get(FLAG_KEYS.STATUS_OVERRIDE);
+  const statusOverride =
+    rawOverride === 'available' || rawOverride === 'low_inventory' || rawOverride === 'sold_out'
+      ? rawOverride
+      : undefined;
+
+  const explicitOutOfStock =
+    map.get(FLAG_KEYS.OUT_OF_STOCK) === 'true' || statusOverride === 'sold_out';
+  const explicitLimited =
+    map.get(FLAG_KEYS.LIMITED) === 'true' || statusOverride === 'low_inventory';
+
+  return {
+    limitedTicketsOnly:
+      explicitLimited || (!statusOverride && ticket.status === 'low_inventory'),
+    outOfStock:
+      explicitOutOfStock ||
+      ticket.status === 'sold_out' ||
+      Number(ticket.availableQuantity ?? 0) <= 0,
+    sellingFast: map.get(FLAG_KEYS.SELLING_FAST) === 'true',
+    bestValue: map.get(FLAG_KEYS.BEST_VALUE) === 'true',
+    hideWhenOutOfStock: map.get(FLAG_KEYS.HIDE_OUT_OF_STOCK) === 'true',
+    statusOverride,
+  };
+}
+
+export function applyTicketFlags<
+  T extends Pick<TicketType, 'status' | 'availableQuantity' | 'customAttributes'>
+>(
+  ticket: T,
+  patch: Partial<TicketAdminFlags>
+): T {
+  const current = getTicketFlags(ticket);
+  const next: TicketAdminFlags = {
+    ...current,
+    ...patch,
+  };
+
+  // Keep status and flags mutually consistent when toggled
+  let nextStatus: TicketType['status'] = ticket.status;
+  if (patch.outOfStock === true || patch.statusOverride === 'sold_out') {
+    next.outOfStock = true;
+    next.statusOverride = 'sold_out';
+    nextStatus = 'sold_out';
+  } else if (patch.outOfStock === false && current.outOfStock) {
+    next.outOfStock = false;
+    if (next.limitedTicketsOnly) {
+      next.statusOverride = 'low_inventory';
+      nextStatus = 'low_inventory';
+    } else {
+      next.statusOverride = 'available';
+      nextStatus = 'available';
+    }
+  }
+
+  if (patch.limitedTicketsOnly === true || patch.statusOverride === 'low_inventory') {
+    next.limitedTicketsOnly = true;
+    if (!next.outOfStock) {
+      next.statusOverride = 'low_inventory';
+      nextStatus = 'low_inventory';
+    }
+  } else if (patch.limitedTicketsOnly === false && current.limitedTicketsOnly) {
+    next.limitedTicketsOnly = false;
+    if (!next.outOfStock) {
+      next.statusOverride = 'available';
+      nextStatus = 'available';
+    }
+  }
+
+  if (patch.statusOverride === 'available') {
+    next.outOfStock = false;
+    next.limitedTicketsOnly = false;
+    next.statusOverride = 'available';
+    nextStatus = 'available';
+  }
+
+  const publicAttrs = getPublicCustomAttributes(ticket.customAttributes);
+  const flagAttrs: { label: string; value: string }[] = [];
+
+  if (next.limitedTicketsOnly) {
+    flagAttrs.push({ label: FLAG_KEYS.LIMITED, value: 'true' });
+  }
+  if (next.outOfStock) {
+    flagAttrs.push({ label: FLAG_KEYS.OUT_OF_STOCK, value: 'true' });
+  }
+  if (next.sellingFast) {
+    flagAttrs.push({ label: FLAG_KEYS.SELLING_FAST, value: 'true' });
+  }
+  if (next.bestValue) {
+    flagAttrs.push({ label: FLAG_KEYS.BEST_VALUE, value: 'true' });
+  }
+  if (next.hideWhenOutOfStock) {
+    flagAttrs.push({ label: FLAG_KEYS.HIDE_OUT_OF_STOCK, value: 'true' });
+  }
+  if (next.statusOverride) {
+    flagAttrs.push({ label: FLAG_KEYS.STATUS_OVERRIDE, value: next.statusOverride });
+  }
+
+  // If admin marks ticket as available/in-stock while availableQuantity was 0, ensure at least 1 or keep manual quantity
+  return {
+    ...ticket,
+    status: nextStatus,
+    customAttributes: [...publicAttrs, ...flagAttrs],
+  };
+}
+
+function resolveSyncedTicketStatus(
+  ticket: TicketType,
+  availableCount: number,
+  autoLowThreshold: number
+): TicketType['status'] {
+  const flags = getTicketFlags(ticket);
+  if (flags.statusOverride === 'sold_out' || flags.outOfStock) {
+    return 'sold_out';
+  }
+  if (availableCount <= 0) {
+    return 'sold_out';
+  }
+  if (flags.statusOverride === 'low_inventory' || flags.limitedTicketsOnly || ticket.status === 'low_inventory') {
+    return 'low_inventory';
+  }
+  if (flags.statusOverride === 'available') {
+    return 'available';
+  }
+  if (ticket.status === 'sold_out' && availableCount > 0) {
+    return 'sold_out';
+  }
+  return availableCount < autoLowThreshold ? 'low_inventory' : 'available';
+}
+
 /**
  * Synchronizes ticket.capacity, ticket.availableQuantity, and ticket.status from its seatBlocks.
  * For tickets without seatBlocks (or General Admission), returns the ticket with normalized status.
@@ -465,8 +644,7 @@ export function syncTicketCountsFromSeatBlocks(
   if (!hasActiveSeatBlocks(ticket)) {
     const avail = Math.max(0, Number(ticket.availableQuantity ?? 0));
     const cap = Math.max(avail, Number(ticket.capacity ?? avail));
-    const status: TicketType['status'] =
-      avail <= 0 ? 'sold_out' : avail < 30 ? 'low_inventory' : 'available';
+    const status = resolveSyncedTicketStatus(ticket, avail, 30);
     return {
       ...ticket,
       availableQuantity: avail,
@@ -521,8 +699,7 @@ export function syncTicketCountsFromSeatBlocks(
       ? Math.round(manualCap)
       : totalSeats;
 
-  const status: TicketType['status'] =
-    availableSeats <= 0 ? 'sold_out' : availableSeats < 10 ? 'low_inventory' : 'available';
+  const status = resolveSyncedTicketStatus(ticket, availableSeats, 10);
 
   return {
     ...ticket,
@@ -724,6 +901,18 @@ export function findBestSeatAllocation(
   const excludeReservationId = options?.excludeReservationId;
   const qty = Math.floor(Number(requestedQuantity || 0));
   const summary = computeTicketSeatSummary(ticket, { excludeReservationId, nowMs });
+
+  const flags = getTicketFlags(ticket);
+  if (ticket.status === 'sold_out' || flags.outOfStock) {
+    return {
+      canAllocate: false,
+      isSeatedTogether: false,
+      allocatedSeats: [],
+      allocatedSeatIds: [],
+      reason: `${ticket.name} is currently out of stock.`,
+      summary,
+    };
+  }
 
   if (!Number.isFinite(qty) || qty < 1) {
     return {

@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { LivePurchaseToast } from './components/LivePurchaseToast';
+import { WhatsAppChatButton } from './components/WhatsAppChatButton';
 import { HomePage } from './pages/HomePage';
 import { RacesPage } from './pages/RacesPage';
 import { RaceDetailPage } from './pages/RaceDetailPage';
@@ -225,6 +226,9 @@ export default function App() {
 
           {/* Live Purchase Notifications (Bottom-left, strictly anonymized completed purchases) */}
           {!isAdminRoute && !isPrintRoute && <LivePurchaseToast />}
+
+          {/* Floating WhatsApp Concierge Chat Button (+971 58 896 7713) */}
+          {!isAdminRoute && !isPrintRoute && <WhatsAppChatButton />}
 
           {/* Site Footer */}
           {!isAdminRoute && !isPrintRoute && (

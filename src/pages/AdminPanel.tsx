@@ -28,6 +28,10 @@ import {
   indexToBlockLabel,
   syncTicketCountsFromSeatBlocks,
   hasActiveSeatBlocks,
+  getTicketFlags,
+  applyTicketFlags,
+  isInternalFlagAttribute,
+  TicketAdminFlags,
 } from '../services/seatAllocationEngine';
 import { auth } from '../firebase';
 import {
@@ -76,6 +80,9 @@ import {
   Image as ImageIcon,
   Sparkles,
   Package,
+  ArrowUp,
+  ArrowDown,
+  Flag,
 } from 'lucide-react';
 
 export type AdminTabKey =
@@ -612,6 +619,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketEventFilter, setTicketEventFilter] = useState('all');
   const [ticketCategoryFilter, setTicketCategoryFilter] = useState('all');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | 'available' | 'low_inventory' | 'sold_out'>('all');
+  const [ticketSortBy, setTicketSortBy] = useState<
+    'display_order' | 'price_asc' | 'price_desc' | 'stock_desc' | 'stock_asc' | 'name_asc'
+  >('display_order');
+  const [isRearrangingTickets, setIsRearrangingTickets] = useState(false);
   const [ticketSubTab, setTicketSubTab] = useState<'catalog' | 'seat_inventory' | 'issued_passes'>('catalog');
   const [seatInventoryTicketId, setSeatInventoryTicketId] = useState<string>('');
   const [initialSeatBlockPattern, setInitialSeatBlockPattern] = useState<string>('');
@@ -621,6 +633,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [editTicketNewBlockRow, setEditTicketNewBlockRow] = useState<string>('Row A');
   const [editTicketNewBlockSeats, setEditTicketNewBlockSeats] = useState<string>('1, 2');
   const [inlineEditTicketId, setInlineEditTicketId] = useState<string | null>(null);
+  const [inlineEditName, setInlineEditName] = useState<string>('');
+  const [inlineEditSection, setInlineEditSection] = useState<string>('');
+  const [inlineEditDisplayOrder, setInlineEditDisplayOrder] = useState<number>(1);
+  const [inlineEditStatus, setInlineEditStatus] = useState<'available' | 'low_inventory' | 'sold_out'>('available');
   const [inlineEditPrice, setInlineEditPrice] = useState<number>(0);
   const [inlineEditAvailQty, setInlineEditAvailQty] = useState<number>(0);
   const [inlineEditCapacity, setInlineEditCapacity] = useState<number>(0);
@@ -844,7 +860,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
 
   const handleStartInlineTicketEdit = (t: TicketType) => {
     const sum = computeTicketSeatSummary(t);
+    const flags = getTicketFlags(t);
     setInlineEditTicketId(t.id);
+    setInlineEditName(t.name || '');
+    setInlineEditSection(t.section || '');
+    setInlineEditDisplayOrder(Number(t.displayOrder) || 1);
+    setInlineEditStatus(
+      t.status === 'sold_out' || flags.outOfStock
+        ? 'sold_out'
+        : t.status === 'low_inventory' || flags.limitedTicketsOnly
+          ? 'low_inventory'
+          : 'available'
+    );
     setInlineEditPrice(Number(t.price) || 0);
     setInlineEditAvailQty(sum.availableSeats);
     setInlineEditCapacity(Math.max(sum.totalSeats, Number(t.capacity) || 0));
@@ -857,20 +884,115 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
       const nextAvail = Math.max(0, Math.round(Number(inlineEditAvailQty) || 0));
       const nextCap = Math.max(nextAvail, Math.round(Number(inlineEditCapacity) || nextAvail));
       const nextPrice = Math.max(0, Number(inlineEditPrice) || 0);
-      const saved = await updateTicket({
-        ...t,
-        price: nextPrice,
-        availableQuantity: nextAvail,
-        capacity: nextCap,
-      });
+      const nextOrder = Math.max(1, Math.round(Number(inlineEditDisplayOrder) || 1));
+      const withFlags = applyTicketFlags(
+        {
+          ...t,
+          name: inlineEditName.trim() || t.name,
+          section: inlineEditSection.trim() || t.section,
+          displayOrder: nextOrder,
+          price: nextPrice,
+          availableQuantity: nextAvail,
+          capacity: nextCap,
+        },
+        { statusOverride: inlineEditStatus }
+      );
+      const saved = await updateTicket(withFlags);
       setInlineEditTicketId(null);
       showToast(
-        `Updated "${saved.name}": Price $${saved.price}, Available ${saved.availableQuantity}/${saved.capacity}.`
+        `Updated "${saved.name}": #${saved.displayOrder ?? nextOrder} · $${saved.price} · ${saved.availableQuantity}/${saved.capacity} (${saved.status}).`
       );
     } catch (err: any) {
       showToast(`Failed to update "${t.name}": ${err?.message || 'Unknown error'}`);
     } finally {
       setIsSavingInlineTicketId(null);
+    }
+  };
+
+  const handleQuickToggleTicketFlag = async (
+    t: TicketType,
+    patch: Partial<TicketAdminFlags>,
+    label?: string
+  ) => {
+    try {
+      const updated = applyTicketFlags(t, patch);
+      const saved = await updateTicket(updated);
+      showToast(
+        label
+          ? `Updated "${saved.name}": ${label}.`
+          : `Updated flags & status for "${saved.name}" (${saved.status}).`
+      );
+    } catch (err: any) {
+      showToast(`Failed to update "${t.name}": ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleSetTicketDisplayOrder = async (t: TicketType, nextOrder: number) => {
+    const cleanOrder = Math.max(1, Math.round(Number(nextOrder) || 1));
+    try {
+      const saved = await updateTicket({
+        ...t,
+        displayOrder: cleanOrder,
+      });
+      showToast(`Moved "${saved.name}" to position #${cleanOrder}.`);
+    } catch (err: any) {
+      showToast(`Failed to update display order: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleMoveTicketOrder = async (
+    currentList: TicketType[],
+    idx: number,
+    direction: 'up' | 'down'
+  ) => {
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= currentList.length || isRearrangingTickets) return;
+    setIsRearrangingTickets(true);
+    try {
+      const reordered = [...currentList];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(targetIdx, 0, moved);
+
+      // Assign clean 1..N sequential displayOrder so rearrangement is deterministic
+      setTicketSortBy('display_order');
+      for (let i = 0; i < reordered.length; i++) {
+        const item = reordered[i];
+        const desiredOrder = i + 1;
+        if ((item.displayOrder ?? 0) !== desiredOrder) {
+          await updateTicket({
+            ...item,
+            displayOrder: desiredOrder,
+          });
+        }
+      }
+      showToast(`Moved "${moved.name}" ${direction === 'up' ? 'up' : 'down'} to #${targetIdx + 1}.`);
+    } catch (err: any) {
+      showToast(`Failed to rearrange ticket: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsRearrangingTickets(false);
+    }
+  };
+
+  const handleSaveCurrentSortAsDisplayOrder = async (currentList: TicketType[]) => {
+    if (currentList.length === 0 || isRearrangingTickets) return;
+    setIsRearrangingTickets(true);
+    try {
+      for (let i = 0; i < currentList.length; i++) {
+        const item = currentList[i];
+        const desiredOrder = i + 1;
+        if ((item.displayOrder ?? 0) !== desiredOrder) {
+          await updateTicket({
+            ...item,
+            displayOrder: desiredOrder,
+          });
+        }
+      }
+      setTicketSortBy('display_order');
+      showToast(`Saved sequence #1–#${currentList.length} as official storefront ticket order.`);
+    } catch (err: any) {
+      showToast(`Failed to save sequence: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsRearrangingTickets(false);
     }
   };
 
@@ -1205,21 +1327,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
     showToast(res.message);
   };
 
-  // Filtered Tickets
-  const filteredTickets = tickets.filter((t) => {
-    if (ticketEventFilter !== 'all' && t.eventId !== ticketEventFilter) return false;
-    if (ticketCategoryFilter !== 'all' && t.category !== ticketCategoryFilter) return false;
-    if (ticketSearch.trim()) {
-      const q = ticketSearch.toLowerCase();
-      return (
-        t.name.toLowerCase().includes(q) ||
-        t.section.toLowerCase().includes(q) ||
-        t.raceDay.toLowerCase().includes(q) ||
-        (t.ticketType || '').toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  // Filtered & Sorted Tickets
+  const filteredTickets = React.useMemo(() => {
+    const base = tickets.filter((t) => {
+      if (ticketEventFilter !== 'all' && t.eventId !== ticketEventFilter) return false;
+      if (ticketCategoryFilter !== 'all' && t.category !== ticketCategoryFilter) return false;
+      if (ticketStatusFilter !== 'all') {
+        const flags = getTicketFlags(t);
+        const effectiveStatus =
+          t.status === 'sold_out' || flags.outOfStock
+            ? 'sold_out'
+            : t.status === 'low_inventory' || flags.limitedTicketsOnly
+              ? 'low_inventory'
+              : 'available';
+        if (effectiveStatus !== ticketStatusFilter) return false;
+      }
+      if (ticketSearch.trim()) {
+        const q = ticketSearch.toLowerCase();
+        return (
+          t.name.toLowerCase().includes(q) ||
+          t.section.toLowerCase().includes(q) ||
+          t.raceDay.toLowerCase().includes(q) ||
+          (t.ticketType || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    return [...base].sort((a, b) => {
+      if (ticketSortBy === 'price_asc') return a.price - b.price;
+      if (ticketSortBy === 'price_desc') return b.price - a.price;
+      if (ticketSortBy === 'stock_desc') {
+        return computeTicketSeatSummary(b).availableSeats - computeTicketSeatSummary(a).availableSeats;
+      }
+      if (ticketSortBy === 'stock_asc') {
+        return computeTicketSeatSummary(a).availableSeats - computeTicketSeatSummary(b).availableSeats;
+      }
+      if (ticketSortBy === 'name_asc') return a.name.localeCompare(b.name);
+      const orderDiff = (a.displayOrder ?? 999) - (b.displayOrder ?? 999);
+      if (orderDiff !== 0) return orderDiff;
+      return a.price - b.price;
+    });
+  }, [tickets, ticketEventFilter, ticketCategoryFilter, ticketStatusFilter, ticketSearch, ticketSortBy]);
 
   // Filtered Events
   const filteredEvents = events.filter((e) => {
@@ -1998,71 +2147,184 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 />
               ) : ticketSubTab === 'catalog' ? (
                 <>
-                  {/* Filters toolbar */}
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4 flex flex-wrap items-center gap-3">
-                    <div className="flex-1 min-w-[200px] relative">
-                      <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Search ticket name, section, type, day..."
-                        value={ticketSearch}
-                        onChange={(e) => setTicketSearch(e.target.value)}
-                        className="w-full pl-8 pr-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
-                      />
+                  {/* Filters, Sorting & Rearrange Toolbar */}
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3 sm:p-4 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex-1 min-w-[200px] relative">
+                        <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          placeholder="Search ticket name, section, type, day..."
+                          value={ticketSearch}
+                          onChange={(e) => setTicketSearch(e.target.value)}
+                          className="w-full pl-8 pr-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="w-44">
+                        <select
+                          value={ticketEventFilter}
+                          onChange={(e) => setTicketEventFilter(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                        >
+                          <option value="all">All Events</option>
+                          {events.map((evt) => (
+                            <option key={evt.id} value={evt.id}>
+                              {evt.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="w-40">
+                        <select
+                          value={ticketCategoryFilter}
+                          onChange={(e) => setTicketCategoryFilter(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                        >
+                          <option value="all">All Categories</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.slug}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="w-44">
+                        <select
+                          value={ticketStatusFilter}
+                          onChange={(e) => setTicketStatusFilter(e.target.value as any)}
+                          className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                        >
+                          <option value="all">All Statuses & Flags</option>
+                          <option value="available">Available (In Stock)</option>
+                          <option value="low_inventory">Limited Tickets Only</option>
+                          <option value="sold_out">Out of Stock / Sold Out</option>
+                        </select>
+                      </div>
                     </div>
 
-                    <div className="w-48">
-                      <select
-                        value={ticketEventFilter}
-                        onChange={(e) => setTicketEventFilter(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
-                      >
-                        <option value="all">All Events</option>
-                        {events.map((evt) => (
-                          <option key={evt.id} value={evt.id}>
-                            {evt.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold text-[#0B1F3A] uppercase tracking-wider">
+                          Rearrange / Sort By:
+                        </span>
+                        <select
+                          value={ticketSortBy}
+                          onChange={(e) => setTicketSortBy(e.target.value as any)}
+                          className="px-3 py-1.5 bg-[#F5F7FA] border border-[#CBD5E1] rounded-lg text-xs font-bold text-[#0B1F3A] focus:border-[#123B67] focus:outline-none cursor-pointer"
+                        >
+                          <option value="display_order">Storefront Display Order (#1 → #N)</option>
+                          <option value="price_asc">Price: Low → High</option>
+                          <option value="price_desc">Price: High → Low</option>
+                          <option value="stock_desc">Available Tickets: High → Low</option>
+                          <option value="stock_asc">Available Tickets: Low → High</option>
+                          <option value="name_asc">Ticket Name: A → Z</option>
+                        </select>
 
-                    <div className="w-44">
-                      <select
-                        value={ticketCategoryFilter}
-                        onChange={(e) => setTicketCategoryFilter(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-[#F5F7FA] border border-[#E2E8F0] rounded-lg text-xs text-[#111827] focus:border-[#123B67] focus:outline-none cursor-pointer"
-                      >
-                        <option value="all">All Categories</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.slug}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                        <button
+                          type="button"
+                          disabled={isRearrangingTickets || filteredTickets.length === 0}
+                          onClick={() => handleSaveCurrentSortAsDisplayOrder(filteredTickets)}
+                          className="px-3 py-1.5 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          title="Assigns #1, #2, #3... in the current visible order and saves to storefront"
+                        >
+                          {isRearrangingTickets
+                            ? 'Updating Order...'
+                            : 'Save Current Sequence as Storefront Order (1..N)'}
+                        </button>
+                      </div>
+
+                      <div className="text-[11px] text-[#64748B]">
+                        Use <strong>↑ / ↓</strong> or type a <strong># Order</strong> number to rearrange tickets, or click flag pills to toggle <strong>Limited Tickets Only</strong> / <strong>Out of Stock</strong>.
+                      </div>
                     </div>
                   </div>
 
                   {/* Tickets Table */}
-                  <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-2xs">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-x-auto shadow-2xs">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="bg-[#F5F7FA] border-b border-[#E2E8F0] text-[#64748B] font-bold">
+                          <th className="p-3.5 w-24">Order (#)</th>
                           <th className="p-3.5">Ticket & Independent Media</th>
                           <th className="p-3.5">Event & Type</th>
                           <th className="p-3.5">Category & Section</th>
                           <th className="p-3.5">Day / Session</th>
                           <th className="p-3.5">Price & VAT</th>
                           <th className="p-3.5">Inventory</th>
-                          <th className="p-3.5">Status</th>
+                          <th className="p-3.5">Status & Storefront Flags</th>
                           <th className="p-3.5 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E2E8F0]">
-                        {filteredTickets.map((t) => {
+                        {filteredTickets.map((t, idx) => {
                           const parentEvt = events.find((e) => e.id === t.eventId);
                           const cover = t.coverImage || t.imageUrl || t.packageImage;
+                          const flags = getTicketFlags(t);
+                          const isOutOfStock = t.status === 'sold_out' || flags.outOfStock;
+                          const isLimitedOnly = !isOutOfStock && (t.status === 'low_inventory' || flags.limitedTicketsOnly);
                           return (
                             <tr key={t.id} className="hover:bg-[#F5F7FA]">
+                              {/* Rearrange / Display Order Column */}
+                              <td className="p-3.5">
+                                <div className="flex items-center gap-1">
+                                  <div className="flex flex-col gap-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0 || isRearrangingTickets}
+                                      onClick={() => handleMoveTicketOrder(filteredTickets, idx, 'up')}
+                                      title="Move Ticket Up"
+                                      className="p-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded text-[#0B1F3A] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowUp className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === filteredTickets.length - 1 || isRearrangingTickets}
+                                      onClick={() => handleMoveTicketOrder(filteredTickets, idx, 'down')}
+                                      title="Move Ticket Down"
+                                      className="p-1 bg-[#F5F7FA] hover:bg-[#E2E8F0] border border-[#CBD5E1] rounded text-[#0B1F3A] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowDown className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                  {inlineEditTicketId === t.id ? (
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={inlineEditDisplayOrder}
+                                      onChange={(e) =>
+                                        setInlineEditDisplayOrder(Math.max(1, Number(e.target.value) || 1))
+                                      }
+                                      className="w-12 px-1.5 py-1 bg-white border border-[#123B67] rounded text-xs font-mono font-bold text-center text-[#0B1F3A]"
+                                      title="Display Order"
+                                    />
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      defaultValue={t.displayOrder ?? idx + 1}
+                                      key={`${t.id}-${t.displayOrder ?? idx + 1}`}
+                                      onBlur={(e) => {
+                                        const val = Math.max(1, Number(e.target.value) || 1);
+                                        if (val !== (t.displayOrder ?? idx + 1)) {
+                                          void handleSetTicketDisplayOrder(t, val);
+                                        }
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          (e.target as HTMLInputElement).blur();
+                                        }
+                                      }}
+                                      title="Type order number and press Enter to rearrange"
+                                      className="w-12 px-1.5 py-1 bg-[#F5F7FA] hover:bg-white focus:bg-white border border-[#CBD5E1] focus:border-[#123B67] rounded text-xs font-mono font-bold text-center text-[#0B1F3A]"
+                                    />
+                                  )}
+                                </div>
+                              </td>
+
                               <td className="p-3.5">
                                 <div className="flex items-center gap-3">
                                   {cover ? (
@@ -2076,8 +2338,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                       NO IMG
                                     </div>
                                   )}
-                                  <div>
-                                    <div className="font-bold text-[#0B1F3A]">{t.name}</div>
+                                  <div className="min-w-[150px]">
+                                    {inlineEditTicketId === t.id ? (
+                                      <input
+                                        type="text"
+                                        value={inlineEditName}
+                                        onChange={(e) => setInlineEditName(e.target.value)}
+                                        placeholder="Ticket Name"
+                                        className="w-full px-2 py-1 bg-white border border-[#123B67] rounded text-xs font-bold text-[#0B1F3A] mb-1"
+                                      />
+                                    ) : (
+                                      <div className="font-bold text-[#0B1F3A]">{t.name}</div>
+                                    )}
                                     <div className="text-[10px] text-[#64748B]">
                                       {t.features?.length || 0} features · {t.benefits?.length || 0} benefits
                                     </div>
@@ -2096,7 +2368,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                 <span className="font-mono text-[10px] uppercase bg-[#123B67]/10 text-[#123B67] px-2 py-0.5 rounded font-bold">
                                   {t.category}
                                 </span>
-                                <div className="text-[11px] text-[#64748B] mt-0.5">{t.section}</div>
+                                {inlineEditTicketId === t.id ? (
+                                  <input
+                                    type="text"
+                                    value={inlineEditSection}
+                                    onChange={(e) => setInlineEditSection(e.target.value)}
+                                    placeholder="Section"
+                                    className="w-full mt-1 px-2 py-1 bg-white border border-[#123B67] rounded text-[11px] text-[#0B1F3A]"
+                                  />
+                                ) : (
+                                  <div className="text-[11px] text-[#64748B] mt-0.5">{t.section}</div>
+                                )}
                               </td>
                               <td className="p-3.5 font-medium text-[#111827]">{t.raceDay}</td>
                               <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
@@ -2201,13 +2483,145 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                   );
                                 })()}
                               </td>
-                              <td className="p-3.5">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  t.status === 'available' ? 'bg-[#15803D]/10 text-[#15803D]' : 'bg-amber-50 text-amber-700'
-                                }`}>
-                                  {t.status}
-                                </span>
+
+                              {/* Status & One-Click Flags Column */}
+                              <td className="p-3.5 min-w-[215px]">
+                                <div className="space-y-1.5">
+                                  {inlineEditTicketId === t.id ? (
+                                    <select
+                                      value={inlineEditStatus}
+                                      onChange={(e) => setInlineEditStatus(e.target.value as any)}
+                                      className="w-full px-2 py-1 bg-white border border-[#123B67] rounded text-[11px] font-bold text-[#0B1F3A] cursor-pointer"
+                                    >
+                                      <option value="available">Available (In Stock)</option>
+                                      <option value="low_inventory">Limited Tickets Only</option>
+                                      <option value="sold_out">Out of Stock / Sold Out</option>
+                                    </select>
+                                  ) : (
+                                    <select
+                                      value={
+                                        isOutOfStock
+                                          ? 'sold_out'
+                                          : isLimitedOnly
+                                            ? 'low_inventory'
+                                            : 'available'
+                                      }
+                                      onChange={(e) => {
+                                        const nextStatus = e.target.value as
+                                          | 'available'
+                                          | 'low_inventory'
+                                          | 'sold_out';
+                                        const labelMap = {
+                                          available: 'Status set to Available (In Stock)',
+                                          low_inventory: 'Flagged as Limited Tickets Only',
+                                          sold_out: 'Flagged as Out of Stock',
+                                        };
+                                        void handleQuickToggleTicketFlag(
+                                          t,
+                                          { statusOverride: nextStatus },
+                                          labelMap[nextStatus]
+                                        );
+                                      }}
+                                      className={`px-2 py-1 rounded text-[10px] font-bold uppercase border cursor-pointer ${
+                                        isOutOfStock
+                                          ? 'bg-red-50 text-red-700 border-red-200'
+                                          : isLimitedOnly
+                                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                            : 'bg-[#15803D]/10 text-[#15803D] border-[#15803D]/30'
+                                      }`}
+                                    >
+                                      <option value="available">Available (In Stock)</option>
+                                      <option value="low_inventory">Limited Tickets Only</option>
+                                      <option value="sold_out">Out of Stock / Sold Out</option>
+                                    </select>
+                                  )}
+
+                                  {/* Quick Flag Toggle Pills */}
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleQuickToggleTicketFlag(
+                                          t,
+                                          { limitedTicketsOnly: !isLimitedOnly, outOfStock: false },
+                                          !isLimitedOnly
+                                            ? 'Flagged Limited Tickets Only'
+                                            : 'Cleared Limited Tickets flag'
+                                        )
+                                      }
+                                      title="Toggle 'Limited Tickets Only' badge on storefront"
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border cursor-pointer transition-colors ${
+                                        isLimitedOnly
+                                          ? 'bg-amber-500 text-white border-amber-600'
+                                          : 'bg-white text-[#64748B] border-[#CBD5E1] hover:border-amber-400 hover:text-amber-700'
+                                      }`}
+                                    >
+                                      Limited Only
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleQuickToggleTicketFlag(
+                                          t,
+                                          { outOfStock: !isOutOfStock },
+                                          !isOutOfStock
+                                            ? 'Marked Out of Stock'
+                                            : 'Restored to In Stock'
+                                        )
+                                      }
+                                      title="Toggle 'Out of Stock' state on storefront"
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border cursor-pointer transition-colors ${
+                                        isOutOfStock
+                                          ? 'bg-red-600 text-white border-red-700'
+                                          : 'bg-white text-[#64748B] border-[#CBD5E1] hover:border-red-400 hover:text-red-600'
+                                      }`}
+                                    >
+                                      Out of Stock
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleQuickToggleTicketFlag(
+                                          t,
+                                          { sellingFast: !flags.sellingFast },
+                                          !flags.sellingFast
+                                            ? 'Flagged Selling Fast'
+                                            : 'Removed Selling Fast flag'
+                                        )
+                                      }
+                                      title="Toggle 'Selling Fast' badge on storefront"
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border cursor-pointer transition-colors ${
+                                        flags.sellingFast
+                                          ? 'bg-orange-500 text-white border-orange-600'
+                                          : 'bg-white text-[#64748B] border-[#CBD5E1] hover:border-orange-400 hover:text-orange-600'
+                                      }`}
+                                    >
+                                      Selling Fast
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleQuickToggleTicketFlag(
+                                          t,
+                                          { bestValue: !flags.bestValue },
+                                          !flags.bestValue
+                                            ? 'Flagged Best Value'
+                                            : 'Removed Best Value flag'
+                                        )
+                                      }
+                                      title="Toggle 'Best Value' badge on storefront"
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border cursor-pointer transition-colors ${
+                                        flags.bestValue
+                                          ? 'bg-[#123B67] text-white border-[#0B1F3A]'
+                                          : 'bg-white text-[#64748B] border-[#CBD5E1] hover:border-[#123B67] hover:text-[#123B67]'
+                                      }`}
+                                    >
+                                      Best Value
+                                    </button>
+                                  </div>
+                                </div>
                               </td>
+
                               <td className="p-3.5 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
                                   {inlineEditTicketId === t.id ? (
@@ -2232,7 +2646,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                     <button
                                       type="button"
                                       onClick={() => handleStartInlineTicketEdit(t)}
-                                      title="Quick Edit Price & Ticket Count"
+                                      title="Quick Edit Name, Order, Price, Ticket Count & Status"
                                       className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] rounded text-[11px] font-bold cursor-pointer"
                                     >
                                       Quick Edit
@@ -2258,7 +2672,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                         capacity: Math.max(sum.totalSeats, Number(t.capacity) || 0),
                                       });
                                     }}
-                                    title="Full Edit Ticket (Price, Count, Seats & Details)"
+                                    title="Full Edit Ticket (Price, Count, Flags, Seats & Details)"
                                     className="px-2.5 py-1 bg-[#123B67] hover:bg-[#1D5288] text-white rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                   >
                                     <Edit2 className="w-3 h-3" />
@@ -5296,27 +5710,132 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     />
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Status & Stock Mode</label>
                     <select
                       value={ticketForm.status}
-                      onChange={(e) => setTicketForm({ ...ticketForm, status: e.target.value as any })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                      onChange={(e) => {
+                        const nextStatus = e.target.value as 'available' | 'low_inventory' | 'sold_out';
+                        const updated = applyTicketFlags(ticketForm, { statusOverride: nextStatus });
+                        setTicketForm(updated);
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer font-bold text-[#0B1F3A]"
                     >
-                      <option value="available">Available</option>
-                      <option value="low_inventory">Low Inventory</option>
-                      <option value="sold_out">Sold Out</option>
+                      <option value="available">Available (In Stock)</option>
+                      <option value="low_inventory">Limited Tickets Only</option>
+                      <option value="sold_out">Out of Stock / Sold Out</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Storefront Order (#)</label>
                     <input
                       type="number"
+                      min="1"
                       value={ticketForm.displayOrder}
                       onChange={(e) => setTicketForm({ ...ticketForm, displayOrder: Number(e.target.value) })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono font-bold"
                     />
                   </div>
                 </div>
+
+                {/* Storefront Flags & Availability Options (Create Ticket) */}
+                {(() => {
+                  const formFlags = getTicketFlags(ticketForm);
+                  return (
+                    <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-[#0B1F3A] uppercase flex items-center gap-1.5">
+                          <Flag className="w-3.5 h-3.5 text-[#123B67]" />
+                          <span>Ticket Flags & Storefront Visibility Options</span>
+                        </span>
+                        <span className="text-[10px] text-[#64748B]">
+                          Click to toggle badges & stock flags on the event page
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50/70 text-amber-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ticketForm.status === 'low_inventory' || formFlags.limitedTicketsOnly}
+                            onChange={(e) =>
+                              setTicketForm(
+                                applyTicketFlags(ticketForm, {
+                                  limitedTicketsOnly: e.target.checked,
+                                  ...(e.target.checked ? { outOfStock: false } : {}),
+                                })
+                              )
+                            }
+                            className="rounded accent-amber-600"
+                          />
+                          <span>Flag: Limited Tickets Only</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-50/70 text-red-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ticketForm.status === 'sold_out' || formFlags.outOfStock}
+                            onChange={(e) =>
+                              setTicketForm(
+                                applyTicketFlags(ticketForm, {
+                                  outOfStock: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-red-600"
+                          />
+                          <span>Flag: Out of Stock / Sold Out</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-300 bg-orange-50/70 text-orange-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formFlags.sellingFast}
+                            onChange={(e) =>
+                              setTicketForm(
+                                applyTicketFlags(ticketForm, {
+                                  sellingFast: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-orange-600"
+                          />
+                          <span>Flag: Selling Fast</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#123B67]/30 bg-[#123B67]/5 text-[#0B1F3A] font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formFlags.bestValue}
+                            onChange={(e) =>
+                              setTicketForm(
+                                applyTicketFlags(ticketForm, {
+                                  bestValue: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-[#123B67]"
+                          />
+                          <span>Flag: Best Value</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formFlags.hideWhenOutOfStock}
+                            onChange={(e) =>
+                              setTicketForm(
+                                applyTicketFlags(ticketForm, {
+                                  hideWhenOutOfStock: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-slate-700"
+                          />
+                          <span>Hide from Storefront when Out of Stock</span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-white border border-[#E2E8F0] rounded-lg items-center">
                   <div className="flex items-center gap-2">
@@ -5759,7 +6278,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[#0B1F3A] uppercase">
-                      Custom Ticket Attributes ({ticketForm.customAttributes.length})
+                      Custom Ticket Attributes (
+                      {ticketForm.customAttributes.filter((a) => !isInternalFlagAttribute(a)).length}
+                      )
                     </span>
                     <button
                       type="button"
@@ -5774,44 +6295,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       + Add Custom Field
                     </button>
                   </div>
-                  {ticketForm.customAttributes.map((attr, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Field Label (e.g. Dress Code, Speaker Hall)"
-                        value={attr.label}
-                        onChange={(e) => {
-                          const next = [...ticketForm.customAttributes];
-                          next[idx] = { ...next[idx], label: e.target.value };
-                          setTicketForm({ ...ticketForm, customAttributes: next });
-                        }}
-                        className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Field Value"
-                        value={attr.value}
-                        onChange={(e) => {
-                          const next = [...ticketForm.customAttributes];
-                          next[idx] = { ...next[idx], value: e.target.value };
-                          setTicketForm({ ...ticketForm, customAttributes: next });
-                        }}
-                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTicketForm({
-                            ...ticketForm,
-                            customAttributes: ticketForm.customAttributes.filter((_, i) => i !== idx),
-                          })
-                        }
-                        className="text-red-600 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                  {ticketForm.customAttributes.map((attr, idx) => {
+                    if (isInternalFlagAttribute(attr)) return null;
+                    return (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Field Label (e.g. Dress Code, Speaker Hall)"
+                          value={attr.label}
+                          onChange={(e) => {
+                            const next = [...ticketForm.customAttributes];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            setTicketForm({ ...ticketForm, customAttributes: next });
+                          }}
+                          className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Field Value"
+                          value={attr.value}
+                          onChange={(e) => {
+                            const next = [...ticketForm.customAttributes];
+                            next[idx] = { ...next[idx], value: e.target.value };
+                            setTicketForm({ ...ticketForm, customAttributes: next });
+                          }}
+                          className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicketForm({
+                              ...ticketForm,
+                              customAttributes: ticketForm.customAttributes.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="text-red-600 p-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -6238,27 +6762,131 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     />
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Status</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Status & Stock Mode</label>
                     <select
                       value={editingTicket.status}
-                      onChange={(e) => setEditingTicket({ ...editingTicket, status: e.target.value as any })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer"
+                      onChange={(e) => {
+                        const nextStatus = e.target.value as 'available' | 'low_inventory' | 'sold_out';
+                        setEditingTicket(applyTicketFlags(editingTicket, { statusOverride: nextStatus }));
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs cursor-pointer font-bold text-[#0B1F3A]"
                     >
-                      <option value="available">Available</option>
-                      <option value="low_inventory">Low Inventory</option>
-                      <option value="sold_out">Sold Out</option>
+                      <option value="available">Available (In Stock)</option>
+                      <option value="low_inventory">Limited Tickets Only</option>
+                      <option value="sold_out">Out of Stock / Sold Out</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Display Order</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Storefront Order (#)</label>
                     <input
                       type="number"
+                      min="1"
                       value={editingTicket.displayOrder ?? 1}
                       onChange={(e) => setEditingTicket({ ...editingTicket, displayOrder: Number(e.target.value) })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono font-bold"
                     />
                   </div>
                 </div>
+
+                {/* Storefront Flags & Availability Options (Full Edit Ticket) */}
+                {(() => {
+                  const editFlags = getTicketFlags(editingTicket);
+                  return (
+                    <div className="p-3 bg-white border border-[#CBD5E1] rounded-xl space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#0B1F3A] uppercase flex items-center gap-1.5">
+                          <Flag className="w-3.5 h-3.5 text-[#123B67]" />
+                          <span>Ticket Flags & Storefront Stock Controls</span>
+                        </span>
+                        <span className="text-[10px] text-[#64748B]">
+                          Manual flags persist even when seat blocks are updated
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50/70 text-amber-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editingTicket.status === 'low_inventory' || editFlags.limitedTicketsOnly}
+                            onChange={(e) =>
+                              setEditingTicket(
+                                applyTicketFlags(editingTicket, {
+                                  limitedTicketsOnly: e.target.checked,
+                                  ...(e.target.checked ? { outOfStock: false } : {}),
+                                })
+                              )
+                            }
+                            className="rounded accent-amber-600"
+                          />
+                          <span>Flag: Limited Tickets Only</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-50/70 text-red-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editingTicket.status === 'sold_out' || editFlags.outOfStock}
+                            onChange={(e) =>
+                              setEditingTicket(
+                                applyTicketFlags(editingTicket, {
+                                  outOfStock: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-red-600"
+                          />
+                          <span>Flag: Out of Stock / Sold Out</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-300 bg-orange-50/70 text-orange-900 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editFlags.sellingFast}
+                            onChange={(e) =>
+                              setEditingTicket(
+                                applyTicketFlags(editingTicket, {
+                                  sellingFast: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-orange-600"
+                          />
+                          <span>Flag: Selling Fast</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#123B67]/30 bg-[#123B67]/5 text-[#0B1F3A] font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editFlags.bestValue}
+                            onChange={(e) =>
+                              setEditingTicket(
+                                applyTicketFlags(editingTicket, {
+                                  bestValue: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-[#123B67]"
+                          />
+                          <span>Flag: Best Value</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 font-bold text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editFlags.hideWhenOutOfStock}
+                            onChange={(e) =>
+                              setEditingTicket(
+                                applyTicketFlags(editingTicket, {
+                                  hideWhenOutOfStock: e.target.checked,
+                                })
+                              )
+                            }
+                            className="rounded accent-slate-700"
+                          />
+                          <span>Hide from Storefront when Out of Stock</span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* DIRECT SEATS & SEAT BLOCKS EDITOR INSIDE EDIT TICKET MODAL */}
                 <div className="p-3.5 bg-white border border-[#CBD5E1] rounded-xl space-y-3">
@@ -6970,7 +7598,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 <div className="p-3 bg-white border border-[#E2E8F0] rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[#0B1F3A] uppercase">
-                      Custom Ticket Attributes ({(editingTicket.customAttributes || []).length})
+                      Custom Ticket Attributes (
+                      {(editingTicket.customAttributes || []).filter((a) => !isInternalFlagAttribute(a)).length}
+                      )
                     </span>
                     <button
                       type="button"
@@ -6985,44 +7615,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       + Add Custom Field
                     </button>
                   </div>
-                  {(editingTicket.customAttributes || []).map((attr, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Field Label"
-                        value={attr.label}
-                        onChange={(e) => {
-                          const next = [...(editingTicket.customAttributes || [])];
-                          next[idx] = { ...next[idx], label: e.target.value };
-                          setEditingTicket({ ...editingTicket, customAttributes: next });
-                        }}
-                        className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Field Value"
-                        value={attr.value}
-                        onChange={(e) => {
-                          const next = [...(editingTicket.customAttributes || [])];
-                          next[idx] = { ...next[idx], value: e.target.value };
-                          setEditingTicket({ ...editingTicket, customAttributes: next });
-                        }}
-                        className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingTicket({
-                            ...editingTicket,
-                            customAttributes: (editingTicket.customAttributes || []).filter((_, i) => i !== idx),
-                          })
-                        }
-                        className="text-red-600 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                  {(editingTicket.customAttributes || []).map((attr, idx) => {
+                    if (isInternalFlagAttribute(attr)) return null;
+                    return (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Field Label"
+                          value={attr.label}
+                          onChange={(e) => {
+                            const next = [...(editingTicket.customAttributes || [])];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            setEditingTicket({ ...editingTicket, customAttributes: next });
+                          }}
+                          className="w-1/3 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Field Value"
+                          value={attr.value}
+                          onChange={(e) => {
+                            const next = [...(editingTicket.customAttributes || [])];
+                            next[idx] = { ...next[idx], value: e.target.value };
+                            setEditingTicket({ ...editingTicket, customAttributes: next });
+                          }}
+                          className="flex-1 px-2.5 py-1 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingTicket({
+                              ...editingTicket,
+                              customAttributes: (editingTicket.customAttributes || []).filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="text-red-600 p-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
