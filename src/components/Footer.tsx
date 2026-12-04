@@ -53,13 +53,13 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
             </button>
             
             <p className="text-xs text-[#94A3B8] leading-relaxed max-w-sm">
-              Official ticketing and live event hospitality platform headquartered in Budapest, Hungary for motorsports, concerts, music festivals, sports championships, and VIP hospitality packages.
+              Trusted event and sports ticket reseller for motorsports, concerts, music festivals, sports championships, and VIP hospitality packages.
             </p>
 
             <div className="pt-1 text-xs text-[#94A3B8] space-y-2">
               <p className="flex items-center gap-2">
                 <MapPin className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-                <span>Budapest, Hungary (Corporate Office)</span>
+                <span>Trusted Event &amp; Sports Ticket Reseller</span>
               </p>
               <p className="flex items-center gap-2">
                 <Mail className="w-3.5 h-3.5 text-slate-300 shrink-0" />
@@ -173,11 +173,11 @@ export const Footer: React.FC<FooterProps> = ({ navigate }) => {
         {/* Bottom Bar & Notice */}
         <div className="pt-8 border-t border-[#163A63] flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#94A3B8]">
           <p>
-            © {new Date().getFullYear()} Mastrotickets · Official Live Event & Hospitality Ticketing. All rights reserved.
+            © {new Date().getFullYear()} Mastrotickets · Trusted Event &amp; Sports Ticket Reseller. All rights reserved.
           </p>
 
           <p className="text-[11px] max-w-xl text-center md:text-right leading-relaxed">
-            Mastrotickets is headquartered in Budapest, Hungary and issues verified digital passes for motorsports, concerts, festivals, sports events, and VIP hospitality experiences.
+            Mastrotickets is a trusted event and sports ticket reseller issuing verified digital passes for motorsports, concerts, festivals, sports events, and VIP hospitality experiences.
           </p>
         </div>
 

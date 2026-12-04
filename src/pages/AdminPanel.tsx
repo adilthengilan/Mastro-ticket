@@ -23,6 +23,9 @@ import { AdminSeatInventoryManager } from '../components/AdminSeatInventoryManag
 import {
   computeTicketSeatSummary,
   buildSeatBlocksFromPattern,
+  createSeatBlockFromSeatNumbers,
+  parseSeatNumbersInput,
+  indexToBlockLabel,
   syncTicketCountsFromSeatBlocks,
   hasActiveSeatBlocks,
 } from '../services/seatAllocationEngine';
@@ -612,6 +615,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   const [ticketSubTab, setTicketSubTab] = useState<'catalog' | 'seat_inventory' | 'issued_passes'>('catalog');
   const [seatInventoryTicketId, setSeatInventoryTicketId] = useState<string>('');
   const [initialSeatBlockPattern, setInitialSeatBlockPattern] = useState<string>('');
+  const [isSavingTicketModal, setIsSavingTicketModal] = useState<boolean>(false);
+  const [editTicketPatternInput, setEditTicketPatternInput] = useState<string>('2 + 2 + 4 + 2');
+  const [editTicketNewBlockName, setEditTicketNewBlockName] = useState<string>('');
+  const [editTicketNewBlockRow, setEditTicketNewBlockRow] = useState<string>('Row A');
+  const [editTicketNewBlockSeats, setEditTicketNewBlockSeats] = useState<string>('1, 2');
+  const [inlineEditTicketId, setInlineEditTicketId] = useState<string | null>(null);
+  const [inlineEditPrice, setInlineEditPrice] = useState<number>(0);
+  const [inlineEditAvailQty, setInlineEditAvailQty] = useState<number>(0);
+  const [inlineEditCapacity, setInlineEditCapacity] = useState<number>(0);
+  const [isSavingInlineTicketId, setIsSavingInlineTicketId] = useState<string | null>(null);
 
   const [eventSearch, setEventSearch] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
@@ -791,9 +804,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
   };
 
   // Handle Save Ticket (Full Edit across all 3 sections)
-  const handleSaveTicket = (e: React.FormEvent) => {
+  const handleSaveTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (uploadingField) return;
+    if (uploadingField || isSavingTicketModal) return;
     if (editingTicket) {
       if (
         editingTicket.imageUrl?.startsWith('blob:') ||
@@ -803,20 +816,61 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
         setUploadError('Please wait for the image upload to finish before saving.');
         return;
       }
-      const coverResolved = (editingTicket.coverImage || editingTicket.imageUrl || '').trim();
-      updateTicket({
-        ...editingTicket,
-        coverImage: coverResolved,
-        imageUrl: coverResolved,
-        capacity: Math.max(
-          Number(editingTicket.capacity) || 0,
-          Number(editingTicket.availableQuantity) || 0
-        ),
-        availableQuantity: Math.max(0, Number(editingTicket.availableQuantity) || 0),
+      setIsSavingTicketModal(true);
+      try {
+        const coverResolved = (editingTicket.coverImage || editingTicket.imageUrl || '').trim();
+        const saved = await updateTicket({
+          ...editingTicket,
+          coverImage: coverResolved,
+          imageUrl: coverResolved,
+          capacity: Math.max(
+            Number(editingTicket.capacity) || 0,
+            Number(editingTicket.availableQuantity) || 0
+          ),
+          availableQuantity: Math.max(0, Number(editingTicket.availableQuantity) || 0),
+        });
+        setEditingTicket(null);
+        setUploadError(null);
+        showToast(
+          `Ticket "${saved.name}" saved ($${saved.price} · ${saved.availableQuantity}/${saved.capacity} seats).`
+        );
+      } catch (err: any) {
+        setUploadError(`Failed to save ticket changes: ${err?.message || 'Unknown error'}`);
+      } finally {
+        setIsSavingTicketModal(false);
+      }
+    }
+  };
+
+  const handleStartInlineTicketEdit = (t: TicketType) => {
+    const sum = computeTicketSeatSummary(t);
+    setInlineEditTicketId(t.id);
+    setInlineEditPrice(Number(t.price) || 0);
+    setInlineEditAvailQty(sum.availableSeats);
+    setInlineEditCapacity(Math.max(sum.totalSeats, Number(t.capacity) || 0));
+  };
+
+  const handleSaveInlineTicketEdit = async (t: TicketType) => {
+    if (isSavingInlineTicketId) return;
+    setIsSavingInlineTicketId(t.id);
+    try {
+      const nextAvail = Math.max(0, Math.round(Number(inlineEditAvailQty) || 0));
+      const nextCap = Math.max(nextAvail, Math.round(Number(inlineEditCapacity) || nextAvail));
+      const nextPrice = Math.max(0, Number(inlineEditPrice) || 0);
+      const saved = await updateTicket({
+        ...t,
+        price: nextPrice,
+        availableQuantity: nextAvail,
+        capacity: nextCap,
       });
-      setEditingTicket(null);
-      setUploadError(null);
-      showToast(`Ticket "${editingTicket.name}" updated and saved.`);
+      setInlineEditTicketId(null);
+      showToast(
+        `Updated "${saved.name}": Price $${saved.price}, Available ${saved.availableQuantity}/${saved.capacity}.`
+      );
+    } catch (err: any) {
+      showToast(`Failed to update "${t.name}": ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsSavingInlineTicketId(null);
     }
   };
 
@@ -2046,16 +2100,72 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                               </td>
                               <td className="p-3.5 font-medium text-[#111827]">{t.raceDay}</td>
                               <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">
-                                {formatPrice(t.price)}
-                                <span className="text-[10px] text-[#64748B] block font-normal">
-                                  {t.vatIncluded === false
-                                    ? `+ ${t.vatRate ?? 5}% VAT`
-                                    : `VAT Incl. (${t.vatRate ?? 5}%)`}
-                                </span>
+                                {inlineEditTicketId === t.id ? (
+                                  <div className="space-y-1">
+                                    <label className="block text-[9px] font-sans font-bold text-[#64748B] uppercase">
+                                      Price ($)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      value={inlineEditPrice}
+                                      onChange={(e) => setInlineEditPrice(Number(e.target.value))}
+                                      className="w-24 px-2 py-1 bg-white border border-[#123B67] rounded text-xs font-mono font-bold text-[#0B1F3A]"
+                                    />
+                                  </div>
+                                ) : (
+                                  <>
+                                    {formatPrice(t.price)}
+                                    <span className="text-[10px] text-[#64748B] block font-normal">
+                                      {t.vatIncluded === false
+                                        ? `+ ${t.vatRate ?? 5}% VAT`
+                                        : `VAT Incl. (${t.vatRate ?? 5}%)`}
+                                    </span>
+                                  </>
+                                )}
                               </td>
                               <td className="p-3.5">
                                 {(() => {
                                   const seatSum = computeTicketSeatSummary(t);
+                                  if (inlineEditTicketId === t.id) {
+                                    return (
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <div>
+                                            <label className="block text-[9px] font-bold text-[#64748B] uppercase">
+                                              Avail Qty
+                                            </label>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              value={inlineEditAvailQty}
+                                              onChange={(e) => {
+                                                const v = Math.max(0, Number(e.target.value) || 0);
+                                                setInlineEditAvailQty(v);
+                                                if (v > inlineEditCapacity) setInlineEditCapacity(v);
+                                              }}
+                                              className="w-16 px-2 py-1 bg-white border border-[#15803D] rounded text-xs font-mono font-bold text-[#15803D]"
+                                            />
+                                          </div>
+                                          <div>
+                                            <label className="block text-[9px] font-bold text-[#64748B] uppercase">
+                                              Capacity
+                                            </label>
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              value={inlineEditCapacity}
+                                              onChange={(e) =>
+                                                setInlineEditCapacity(Math.max(0, Number(e.target.value) || 0))
+                                              }
+                                              className="w-16 px-2 py-1 bg-white border border-[#CBD5E1] rounded text-xs font-mono font-bold text-[#0B1F3A]"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
                                   return (
                                     <div>
                                       <div className="font-mono font-bold text-[#111827]">
@@ -2100,6 +2210,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                               </td>
                               <td className="p-3.5 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
+                                  {inlineEditTicketId === t.id ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isSavingInlineTicketId === t.id}
+                                        onClick={() => handleSaveInlineTicketEdit(t)}
+                                        className="px-2.5 py-1 bg-[#15803D] hover:bg-[#166534] text-white rounded text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        {isSavingInlineTicketId === t.id ? 'Saving...' : 'Save'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setInlineEditTicketId(null)}
+                                        className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartInlineTicketEdit(t)}
+                                      title="Quick Edit Price & Ticket Count"
+                                      className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#15803D] rounded text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Quick Edit
+                                    </button>
+                                  )}
                                   <button
                                     onClick={() => {
                                       setSeatInventoryTicketId(t.id);
@@ -2112,8 +2250,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                                     <span>Seats</span>
                                   </button>
                                   <button
-                                    onClick={() => setEditingTicket(t)}
-                                    title="Full Edit Ticket (All 3 Sections)"
+                                    onClick={() => {
+                                      const sum = computeTicketSeatSummary(t);
+                                      setEditingTicket({
+                                        ...t,
+                                        availableQuantity: sum.availableSeats,
+                                        capacity: Math.max(sum.totalSeats, Number(t.capacity) || 0),
+                                      });
+                                    }}
+                                    title="Full Edit Ticket (Price, Count, Seats & Details)"
                                     className="px-2.5 py-1 bg-[#123B67] hover:bg-[#1D5288] text-white rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                   >
                                     <Edit2 className="w-3 h-3" />
@@ -3376,7 +3521,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     </span>
                   </div>
                   <p className="text-xs text-[#64748B]">
-                    Headquartered in Budapest, Hungary · Global Live Event Ticketing &amp; Hospitality Operations (USD $ Checkout).
+                    Trusted Event &amp; Sports Ticket Reseller · Global Live Event Ticketing &amp; Hospitality Operations (USD $ Checkout).
                   </p>
                 </div>
               </div>
@@ -6046,21 +6191,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       required
                       value={editingTicket.price}
                       onChange={(e) => setEditingTicket({ ...editingTicket, price: Number(e.target.value) })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono font-bold text-[#0B1F3A]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#64748B] font-bold mb-1">Available Qty *</label>
+                    <label className="block text-[#64748B] font-bold mb-1">Ticket Count (Available) *</label>
                     <input
                       type="number"
                       min="0"
                       required
                       value={editingTicket.availableQuantity}
-                      onChange={(e) => setEditingTicket({ ...editingTicket, availableQuantity: Number(e.target.value) })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      onChange={(e) => {
+                        const nextAvail = Math.max(0, Number(e.target.value) || 0);
+                        setEditingTicket({
+                          ...editingTicket,
+                          availableQuantity: nextAvail,
+                          capacity: Math.max(nextAvail, Number(editingTicket.capacity) || nextAvail),
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-[#15803D] rounded-lg text-xs font-mono font-bold text-[#15803D]"
                     />
                   </div>
                   <div>
@@ -6071,7 +6224,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       required
                       value={editingTicket.capacity}
                       onChange={(e) => setEditingTicket({ ...editingTicket, capacity: Number(e.target.value) })}
-                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
+                      className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs font-mono font-bold text-[#0B1F3A]"
                     />
                   </div>
                   <div>
@@ -6105,6 +6258,350 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                       className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-lg text-xs"
                     />
                   </div>
+                </div>
+
+                {/* DIRECT SEATS & SEAT BLOCKS EDITOR INSIDE EDIT TICKET MODAL */}
+                <div className="p-3.5 bg-white border border-[#CBD5E1] rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2">
+                    <div>
+                      <span className="text-[11px] font-bold text-[#0B1F3A] uppercase tracking-wider block">
+                        Seats & Seat Blocks Configuration
+                      </span>
+                      <span className="text-[11px] text-[#64748B]">
+                        Edit seating mode, seat blocks, and individual seat numbers directly below. Changes save when you click "Save All Ticket Changes".
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 bg-[#F5F7FA] p-1 rounded-lg border border-[#E2E8F0]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTicket({ ...editingTicket, isAssignedSeating: true })
+                        }
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          editingTicket.isAssignedSeating
+                            ? 'bg-[#0B1F3A] text-white'
+                            : 'text-[#64748B] hover:text-[#0B1F3A]'
+                        }`}
+                      >
+                        Reserved Seats
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTicket({ ...editingTicket, isAssignedSeating: false })
+                        }
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          !editingTicket.isAssignedSeating
+                            ? 'bg-[#123B67] text-white'
+                            : 'text-[#64748B] hover:text-[#0B1F3A]'
+                        }`}
+                      >
+                        General Admission
+                      </button>
+                    </div>
+                  </div>
+
+                  {editingTicket.isAssignedSeating ? (
+                    <div className="space-y-3">
+                      {/* Quick Pattern Generator & Add Block Row */}
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-[#F8FAFC] p-2.5 rounded-lg border border-[#E2E8F0]">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                            Group Pattern (e.g. 2 + 2 + 4 + 2)
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={editTicketPatternInput}
+                              onChange={(e) => setEditTicketPatternInput(e.target.value)}
+                              placeholder="2 + 2 + 4 + 2"
+                              className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-xs font-mono font-bold text-[#0B1F3A]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const gs =
+                                  editingTicket.motorsportDetails?.grandstand ||
+                                  editingTicket.sportsDetails?.stand ||
+                                  editingTicket.section ||
+                                  editingTicket.name;
+                                const sec =
+                                  editingTicket.motorsportDetails?.seatingSection ||
+                                  editingTicket.concertDetails?.seatingSection ||
+                                  editingTicket.sportsDetails?.section ||
+                                  editingTicket.section ||
+                                  'Main Section';
+                                const generated = buildSeatBlocksFromPattern({
+                                  ticketId: editingTicket.id,
+                                  pattern: editTicketPatternInput,
+                                  grandstand: gs,
+                                  section: sec,
+                                  row: 'Row A',
+                                  startSeatNumber: 1,
+                                  gapBetweenBlocks: 2,
+                                });
+                                if (generated.length === 0) return;
+                                const protectedBlocks = (editingTicket.seatBlocks || []).filter((b) =>
+                                  b.seats.some((s) => s.status === 'sold' || s.status === 'held')
+                                );
+                                const nextBlocks = [...protectedBlocks, ...generated].map((b, i) => ({
+                                  ...b,
+                                  displayOrder: i + 1,
+                                }));
+                                const synced = syncTicketCountsFromSeatBlocks({
+                                  ...editingTicket,
+                                  isAssignedSeating: true,
+                                  seatBlocks: nextBlocks,
+                                });
+                                setEditingTicket(synced);
+                              }}
+                              className="px-2.5 py-1.5 bg-[#0B1F3A] hover:bg-[#123B67] text-white rounded text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              Apply Pattern
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                            New Block Name
+                          </label>
+                          <input
+                            type="text"
+                            value={editTicketNewBlockName}
+                            onChange={(e) => setEditTicketNewBlockName(e.target.value)}
+                            placeholder={indexToBlockLabel((editingTicket.seatBlocks || []).length)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-xs"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                            Row
+                          </label>
+                          <input
+                            type="text"
+                            value={editTicketNewBlockRow}
+                            onChange={(e) => setEditTicketNewBlockRow(e.target.value)}
+                            placeholder="Row A"
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-xs"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-4">
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                            Add Block Seats (e.g. 1, 2 or 10-13)
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={editTicketNewBlockSeats}
+                              onChange={(e) => setEditTicketNewBlockSeats(e.target.value)}
+                              placeholder="1, 2, 3, 4"
+                              className="flex-1 px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const seatNumbers = parseSeatNumbersInput(editTicketNewBlockSeats);
+                                if (seatNumbers.length === 0) return;
+                                const existing = editingTicket.seatBlocks || [];
+                                const gs =
+                                  editingTicket.motorsportDetails?.grandstand ||
+                                  editingTicket.sportsDetails?.stand ||
+                                  editingTicket.section ||
+                                  editingTicket.name;
+                                const sec =
+                                  editingTicket.motorsportDetails?.seatingSection ||
+                                  editingTicket.concertDetails?.seatingSection ||
+                                  editingTicket.sportsDetails?.section ||
+                                  editingTicket.section ||
+                                  'Main Section';
+                                const blockName =
+                                  editTicketNewBlockName.trim() || indexToBlockLabel(existing.length);
+                                const created = createSeatBlockFromSeatNumbers({
+                                  ticketId: editingTicket.id,
+                                  blockName,
+                                  grandstand: gs,
+                                  section: sec,
+                                  row: editTicketNewBlockRow.trim() || 'Row A',
+                                  displayOrder: existing.length + 1,
+                                  seatNumbers,
+                                });
+                                const synced = syncTicketCountsFromSeatBlocks({
+                                  ...editingTicket,
+                                  isAssignedSeating: true,
+                                  seatBlocks: [...existing, created],
+                                });
+                                setEditingTicket(synced);
+                                setEditTicketNewBlockName('');
+                              }}
+                              className="px-2.5 py-1.5 bg-[#123B67] hover:bg-[#1D5288] text-white rounded text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              + Add Block
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Editable List of Current Seat Blocks & Their Seat Numbers */}
+                      {Array.isArray(editingTicket.seatBlocks) && editingTicket.seatBlocks.length > 0 ? (
+                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                          {editingTicket.seatBlocks.map((blk, bIdx) => {
+                            const lockedSeats = blk.seats.filter(
+                              (s) => s.status === 'sold' || s.status === 'held'
+                            );
+                            const unlockedSeatStr = blk.seats
+                              .filter((s) => s.status !== 'sold' && s.status !== 'held')
+                              .map((s) => s.seatNumber)
+                              .join(', ');
+
+                            return (
+                              <div
+                                key={blk.id}
+                                className="p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg flex flex-wrap items-center gap-2 text-xs"
+                              >
+                                <input
+                                  type="text"
+                                  value={blk.name}
+                                  onChange={(e) => {
+                                    const nextName = e.target.value;
+                                    const nextBlocks = (editingTicket.seatBlocks || []).map((b, i) =>
+                                      i === bIdx
+                                        ? {
+                                            ...b,
+                                            name: nextName,
+                                            seats: b.seats.map((s) => ({ ...s, blockName: nextName })),
+                                          }
+                                        : b
+                                    );
+                                    setEditingTicket({ ...editingTicket, seatBlocks: nextBlocks });
+                                  }}
+                                  placeholder="Block Name"
+                                  className="w-24 px-2 py-1 bg-white border border-[#CBD5E1] rounded font-bold text-[#0B1F3A]"
+                                />
+                                <input
+                                  type="text"
+                                  value={blk.row || ''}
+                                  onChange={(e) => {
+                                    const nextRow = e.target.value;
+                                    const nextBlocks = (editingTicket.seatBlocks || []).map((b, i) =>
+                                      i === bIdx
+                                        ? {
+                                            ...b,
+                                            row: nextRow,
+                                            seats: b.seats.map((s) => ({ ...s, row: nextRow })),
+                                          }
+                                        : b
+                                    );
+                                    setEditingTicket({ ...editingTicket, seatBlocks: nextBlocks });
+                                  }}
+                                  placeholder="Row"
+                                  className="w-20 px-2 py-1 bg-white border border-[#CBD5E1] rounded text-[#0B1F3A]"
+                                />
+                                <div className="flex-1 min-w-[180px] flex items-center gap-1.5">
+                                  <span className="text-[10px] font-bold text-[#64748B] uppercase shrink-0">
+                                    Seats:
+                                  </span>
+                                  <input
+                                    type="text"
+                                    defaultValue={unlockedSeatStr}
+                                    key={`${blk.id}-${blk.seats.length}`}
+                                    onBlur={(e) => {
+                                      const parsed = parseSeatNumbersInput(e.target.value);
+                                      const lockedNums = new Set(
+                                        lockedSeats.map((s) => s.seatNumber.toLowerCase())
+                                      );
+                                      const cleanNums = parsed.filter(
+                                        (n) => !lockedNums.has(n.toLowerCase())
+                                      );
+                                      const rebuiltUnlocked = cleanNums.map((seatNum, idx) => {
+                                        const parsedNum = /^\d+$/.test(seatNum)
+                                          ? parseInt(seatNum, 10)
+                                          : undefined;
+                                        return {
+                                          id: `${blk.id}-s-${idx}-${seatNum.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+                                          blockId: blk.id,
+                                          blockName: blk.name,
+                                          grandstand: blk.grandstand,
+                                          section: blk.section,
+                                          row: blk.row,
+                                          seatNumber: seatNum,
+                                          numericSeat: parsedNum,
+                                          sequenceIndex: lockedSeats.length + idx,
+                                          status: 'available' as const,
+                                        };
+                                      });
+                                      const nextBlocks = (editingTicket.seatBlocks || [])
+                                        .map((b, i) =>
+                                          i === bIdx
+                                            ? {
+                                                ...b,
+                                                seats: [...lockedSeats, ...rebuiltUnlocked].map(
+                                                  (s, sIdx) => ({
+                                                    ...s,
+                                                    sequenceIndex: sIdx,
+                                                  })
+                                                ),
+                                              }
+                                            : b
+                                        )
+                                        .filter((b) => b.seats.length > 0);
+                                      const synced = syncTicketCountsFromSeatBlocks({
+                                        ...editingTicket,
+                                        seatBlocks: nextBlocks,
+                                      });
+                                      setEditingTicket(synced);
+                                    }}
+                                    placeholder="e.g. 1, 2, 3, 4"
+                                    className="w-full px-2.5 py-1 bg-white border border-[#123B67] rounded font-mono font-bold text-[#0B1F3A]"
+                                  />
+                                </div>
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#15803D] font-mono text-[10px] font-bold">
+                                  {blk.seats.filter((s) => s.status === 'available').length} avail
+                                </span>
+                                {lockedSeats.length > 0 && (
+                                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#123B67] font-mono text-[10px] font-bold">
+                                    {lockedSeats.length} sold/held
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={lockedSeats.length > 0}
+                                  onClick={() => {
+                                    const nextBlocks = (editingTicket.seatBlocks || []).filter(
+                                      (_, i) => i !== bIdx
+                                    );
+                                    const synced = syncTicketCountsFromSeatBlocks({
+                                      ...editingTicket,
+                                      seatBlocks: nextBlocks,
+                                    });
+                                    setEditingTicket(synced);
+                                  }}
+                                  title={
+                                    lockedSeats.length > 0
+                                      ? 'Cannot delete block with sold/held seats'
+                                      : 'Remove block'
+                                  }
+                                  className="p-1 text-red-600 hover:bg-red-50 rounded disabled:opacity-35 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-[#64748B] bg-[#F8FAFC] p-2.5 rounded-lg border border-dashed border-[#CBD5E1]">
+                          No specific seat blocks configured yet — using Available Qty ({editingTicket.availableQuantity}) & Total Capacity ({editingTicket.capacity}). You can apply a group pattern above or add seat blocks anytime.
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-[#64748B] bg-[#F8FAFC] p-2.5 rounded-lg border border-[#E2E8F0]">
+                      General Admission mode active — inventory is controlled directly by <strong>Ticket Count (Available)</strong> ({editingTicket.availableQuantity}) and <strong>Total Capacity</strong> ({editingTicket.capacity}) above.
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-white border border-[#E2E8F0] rounded-lg items-center">
@@ -6539,9 +7036,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ navigate, initialTab = '
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs"
+                  disabled={isSavingTicketModal}
+                  className="px-6 py-2 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg font-bold uppercase tracking-wider cursor-pointer shadow-xs disabled:opacity-50"
                 >
-                  Save All Ticket Changes
+                  {isSavingTicketModal ? 'Saving Changes...' : 'Save All Ticket Changes'}
                 </button>
               </div>
             </form>

@@ -298,7 +298,7 @@ interface StoreContextType {
   updateEvent: (updated: GrandPrixEvent) => void;
   createEvent: (newEvent: Omit<GrandPrixEvent, 'id' | 'slug'> & { slug?: string }) => GrandPrixEvent;
   deleteEvent: (eventId: string) => void;
-  updateTicket: (updated: TicketType) => void;
+  updateTicket: (updated: TicketType) => Promise<TicketType>;
   createTicket: (newTicket: Omit<TicketType, 'id'>) => TicketType;
   deleteTicket: (ticketId: string) => void;
   createHeroBanner: (banner: Omit<HeroBanner, 'id'>) => HeroBanner;
@@ -1214,8 +1214,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const formatPrice = (amountInUsd: number): string => {
     const rateInfo = CURRENCY_CONFIG.USD;
-    const converted = amountInUsd * rateInfo.rate;
-    return `${rateInfo.symbol}${Math.round(converted).toLocaleString('en-US')}`;
+    const converted = Number((amountInUsd * rateInfo.rate).toFixed(2));
+    const hasCents = Math.abs(converted - Math.round(converted)) >= 0.005;
+    return `${rateInfo.symbol}${converted.toLocaleString('en-US', {
+      minimumFractionDigits: hasCents ? 2 : 0,
+      maximumFractionDigits: hasCents ? 2 : 0,
+    })}`;
+  };
+
+  const computeCartItemVatAmount = (item: CartItem): number => {
+    if (item.isAddon) return 0;
+    const liveTicket = tickets.find((t) => t.id === item.ticketTypeId);
+    const vatIncluded =
+      item.vatIncluded !== undefined ? item.vatIncluded : liveTicket?.vatIncluded !== false;
+    const vatRate =
+      item.vatRate !== undefined ? Number(item.vatRate) : Number(liveTicket?.vatRate ?? 5);
+    if (vatIncluded === false && vatRate > 0) {
+      return Number(((item.unitPrice * item.quantity * vatRate) / 100).toFixed(2));
+    }
+    return 0;
   };
 
   const addAuditLog = (action: string, targetRecord: string, changeSummary: string) => {
@@ -1507,7 +1524,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     const subtotal = enrichedItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-    const total = subtotal;
+    const vatTotal = Number(
+      enrichedItems.reduce((acc, i) => acc + computeCartItemVatAmount(i), 0).toFixed(2)
+    );
+    const total = Number((subtotal + vatTotal).toFixed(2));
 
     const newRes: BookingReservation = {
       id: resId,
@@ -1591,6 +1611,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const reservationReference = `RES-${code}26-${Math.floor(10000 + Math.random() * 90000)}`;
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       const subtotal = targetItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+      const vatTotal = Number(
+        targetItems.reduce((acc, i) => acc + computeCartItemVatAmount(i), 0).toFixed(2)
+      );
+      const reservationTotal = Number((subtotal + vatTotal).toFixed(2));
 
       const newResDoc: BookingReservation = {
         id: resId,
@@ -1599,7 +1623,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         customerEmail: currentUser.email || '',
         eventId,
         items: [...targetItems],
-        total: subtotal,
+        total: reservationTotal,
         currency,
         status: 'active',
         createdAt: new Date().toISOString(),
@@ -1705,6 +1729,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       section: ticket.section,
       unitPrice: ticket.price,
       fee: ticket.fee,
+      vatIncluded: ticket.vatIncluded !== false,
+      vatRate: typeof ticket.vatRate === 'number' ? ticket.vatRate : 5,
       quantity: cleanQty,
     };
 
@@ -1764,6 +1790,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           seatDetails,
           unitPrice: ticket.price,
           fee: ticket.fee,
+          vatIncluded: ticket.vatIncluded !== false,
+          vatRate: typeof ticket.vatRate === 'number' ? ticket.vatRate : 5,
           quantity: 1,
         };
         return [...prev, newItem];
@@ -1773,7 +1801,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (existing) {
         const nextQty = Math.min(maxAllowed, existing.quantity + quantity);
         return prev.map((item) =>
-          item.id === existing.id ? { ...item, quantity: nextQty } : item
+          item.id === existing.id
+            ? {
+                ...item,
+                quantity: nextQty,
+                vatIncluded: ticket.vatIncluded !== false,
+                vatRate: typeof ticket.vatRate === 'number' ? ticket.vatRate : 5,
+              }
+            : item
         );
       }
 
@@ -1790,6 +1825,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         section: ticket.section,
         unitPrice: ticket.price,
         fee: ticket.fee,
+        vatIncluded: ticket.vatIncluded !== false,
+        vatRate: typeof ticket.vatRate === 'number' ? ticket.vatRate : 5,
         quantity: Math.min(maxAllowed, Math.max(1, quantity)),
       };
       return [...prev, newItem];
@@ -1980,17 +2017,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
     const serviceFee = 0;
-    const tax = 0;
+    const tax = Number(
+      cart.reduce((acc, item) => acc + computeCartItemVatAmount(item), 0).toFixed(2)
+    );
 
     let discount = 0;
     if (appliedDiscount) {
       if (appliedDiscount.discountPercent) {
-        discount = Math.round((subtotal * appliedDiscount.discountPercent) / 100);
+        discount = Number(((subtotal * appliedDiscount.discountPercent) / 100).toFixed(2));
       } else if (appliedDiscount.discountAmount) {
         discount = appliedDiscount.discountAmount;
       }
     }
-    const total = subtotal - discount;
+    const total = Number(Math.max(0, subtotal + serviceFee + tax - discount).toFixed(2));
     const orderNumber = `MST-2026-${Math.floor(10000 + Math.random() * 90000)}`;
     const orderId = `ord-${Date.now()}`;
 
@@ -2569,7 +2608,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const normalizeTicketPayload = (
     input: TicketType,
-    fallbackEventId: string
+    fallbackEventId: string,
+    options?: { preserveManualCountsIfMismatch?: boolean }
   ): TicketType => {
     const cleanPrice = Number.isFinite(Number(input.price)) ? Math.max(0, Number(input.price)) : 0;
     const cleanFee = Number.isFinite(Number(input.fee)) ? Math.max(0, Number(input.fee)) : 0;
@@ -2594,10 +2634,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const cleanCover = (input.coverImage || input.imageUrl || '').slice(0, 1000);
 
-    return syncTicketCountsFromSeatBlocks({
-      id: input.id,
-      eventId: (input.eventId || fallbackEventId || '').trim(),
-      ...(input.eventType ? { eventType: input.eventType } : {}),
+    return syncTicketCountsFromSeatBlocks(
+      {
+        id: input.id,
+        eventId: (input.eventId || fallbackEventId || '').trim(),
+        ...(input.eventType ? { eventType: input.eventType } : {}),
       category: (input.category || 'general_admission').trim().slice(0, 120),
       ...(input.ticketType ? { ticketType: input.ticketType.trim().slice(0, 120) } : {}),
       raceDay: (input.raceDay || 'Single-Day Pass').trim().slice(0, 64),
@@ -2681,7 +2722,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : {}),
       ...(Array.isArray(input.seatBlocks) ? { seatBlocks: input.seatBlocks } : {}),
       ...(input.seatAllocationRules ? { seatAllocationRules: input.seatAllocationRules } : {}),
-    });
+      },
+      Date.now(),
+      options
+    );
   };
 
   const updateEvent = (updated: GrandPrixEvent) => {
@@ -2774,17 +2818,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addAuditLog('EVENT_DELETED', event?.slug || eventId, `Deleted event listing: ${event?.name || eventId}`);
   };
 
-  const updateTicket = (updated: TicketType) => {
+  const updateTicket = async (updated: TicketType): Promise<TicketType> => {
     const fallbackEventId = events[0]?.id || '';
-    const normalized = normalizeTicketPayload(updated, fallbackEventId);
+    const normalized = normalizeTicketPayload(updated, fallbackEventId, {
+      preserveManualCountsIfMismatch: true,
+    });
     deletedIdsRef.current = unmarkIdDeletedInStorage(normalized.id);
     setTickets((prev) => {
       const next = prev.map((t) => (t.id === normalized.id ? normalized : t));
       writeStoredList(STORAGE_KEYS.TICKETS, next);
       return next;
     });
-    persistFireAndForget(saveTicketDoc(normalized), `updateTicket:${normalized.id}`);
-    addAuditLog('TICKET_UPDATED', normalized.id, `Modified ticket type: ${normalized.name} (price: $${normalized.price}, avail: ${normalized.availableQuantity})`);
+    const savePromise = saveTicketDoc(normalized, {
+      preserveManualCountsIfMismatch: true,
+    });
+    persistFireAndForget(savePromise, `updateTicket:${normalized.id}`);
+    addAuditLog(
+      'TICKET_UPDATED',
+      normalized.id,
+      `Modified ticket type: ${normalized.name} (price: $${normalized.price}, avail: ${normalized.availableQuantity}, capacity: ${normalized.capacity})`
+    );
+    await savePromise;
+    return normalized;
   };
 
   const createTicket = (newTicketData: Omit<TicketType, 'id'>): TicketType => {

@@ -921,8 +921,11 @@ export async function completeOrderTransaction(params: {
   }
 }
 
-export function normalizeTicketForFirestore(rawTicket: TicketType): TicketType & { updatedAt: string } {
-  const ticket = syncTicketCountsFromSeatBlocks(rawTicket);
+export function normalizeTicketForFirestore(
+  rawTicket: TicketType,
+  options?: { preserveManualCountsIfMismatch?: boolean }
+): TicketType & { updatedAt: string } {
+  const ticket = syncTicketCountsFromSeatBlocks(rawTicket, Date.now(), options);
   const rawAvail = Number(ticket.availableQuantity);
   const cleanAvail = Number.isFinite(rawAvail) ? Math.max(0, Math.min(500000, Math.round(rawAvail))) : 0;
   const rawCap = Number(ticket.capacity);
@@ -1035,9 +1038,21 @@ export async function saveEventDoc(event: GrandPrixEvent): Promise<void> {
   return saveDocument(COLLECTIONS.EVENTS, event, true);
 }
 
-export async function saveTicketDoc(ticket: TicketType): Promise<void> {
-  const normalized = normalizeTicketForFirestore(ticket);
-  return saveDocument(COLLECTIONS.TICKETS, normalized, true);
+export async function saveTicketDoc(
+  ticket: TicketType,
+  options?: { preserveManualCountsIfMismatch?: boolean }
+): Promise<void> {
+  const normalized = normalizeTicketForFirestore(ticket, options);
+  if (isTestOrDummyRecord(normalized)) {
+    return;
+  }
+  const path = `${COLLECTIONS.TICKETS}/${normalized.id}`;
+  try {
+    await ensureAdminFirebaseSession();
+    await setDoc(doc(db, COLLECTIONS.TICKETS, normalized.id), sanitizeForFirestore(normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export async function saveCategoryDoc(category: EventCategory): Promise<void> {

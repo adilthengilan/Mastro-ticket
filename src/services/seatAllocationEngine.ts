@@ -337,12 +337,130 @@ export function getContiguousAvailableRunsInBlock(
 }
 
 /**
+ * Reconciles a ticket's seatBlocks so that its total available seats match `targetAvailableQuantity`
+ * and total capacity matches `targetCapacity` when an admin manually edits ticket count.
+ * Preserves all sold and held seats untouched.
+ */
+export function reconcileSeatBlocksWithTargetQuantity(
+  ticket: TicketType,
+  targetAvailableQuantity: number,
+  targetCapacity?: number,
+  nowMs: number = Date.now()
+): SeatBlock[] {
+  const { blocks } = releaseExpiredSeatHoldsInBlocks(ticket.seatBlocks, nowMs);
+  const desiredAvail = Math.max(0, Math.round(Number(targetAvailableQuantity) || 0));
+
+  let currentAvail = 0;
+  let maxNumericSeat = 0;
+  for (const blk of blocks) {
+    for (const s of blk.seats) {
+      if (s.status === 'available') currentAvail++;
+      const num =
+        typeof s.numericSeat === 'number'
+          ? s.numericSeat
+          : /^\d+$/.test(String(s.seatNumber || '').trim())
+          ? parseInt(String(s.seatNumber).trim(), 10)
+          : 0;
+      if (num > maxNumericSeat) maxNumericSeat = num;
+    }
+  }
+
+  let workingBlocks = blocks.map((b) => ({
+    ...b,
+    seats: [...b.seats],
+  }));
+
+  if (desiredAvail < currentAvail) {
+    // Remove excess available seats starting from the last block backwards
+    let toRemove = currentAvail - desiredAvail;
+    for (let bIdx = workingBlocks.length - 1; bIdx >= 0 && toRemove > 0; bIdx--) {
+      const blk = workingBlocks[bIdx];
+      const keptSeats: SeatInventoryItem[] = [];
+      for (let sIdx = blk.seats.length - 1; sIdx >= 0; sIdx--) {
+        const seat = blk.seats[sIdx];
+        if (toRemove > 0 && seat.status === 'available') {
+          toRemove--;
+        } else {
+          keptSeats.unshift(seat);
+        }
+      }
+      workingBlocks[bIdx] = {
+        ...blk,
+        seats: keptSeats.map((s, idx) => ({ ...s, sequenceIndex: idx })),
+      };
+    }
+    workingBlocks = workingBlocks
+      .filter((b) => b.seats.length > 0)
+      .map((b, idx) => ({ ...b, displayOrder: idx + 1 }));
+  } else if (desiredAvail > currentAvail) {
+    // Add the additional available seats either to the last block or a new block
+    const toAdd = desiredAvail - currentAvail;
+    const defaultGs =
+      ticket.motorsportDetails?.grandstand ||
+      ticket.sportsDetails?.stand ||
+      ticket.section ||
+      ticket.name ||
+      'Main Grandstand';
+    const defaultSec =
+      ticket.motorsportDetails?.seatingSection ||
+      ticket.concertDetails?.seatingSection ||
+      ticket.sportsDetails?.section ||
+      ticket.section ||
+      'Main Section';
+
+    if (workingBlocks.length === 0) {
+      const seatNums: number[] = [];
+      for (let i = 1; i <= toAdd; i++) seatNums.push(i);
+      workingBlocks = [
+        createSeatBlockFromSeatNumbers({
+          ticketId: ticket.id,
+          blockName: 'Block A',
+          grandstand: defaultGs,
+          section: defaultSec,
+          row: 'Row A',
+          displayOrder: 1,
+          seatNumbers: seatNums,
+        }),
+      ];
+    } else {
+      const lastIdx = workingBlocks.length - 1;
+      const lastBlock = workingBlocks[lastIdx];
+      const baseSeq = lastBlock.seats.length;
+      const addedSeats: SeatInventoryItem[] = [];
+      for (let i = 1; i <= toAdd; i++) {
+        const nextNum = maxNumericSeat + i;
+        const seatStr = String(nextNum);
+        addedSeats.push({
+          id: `seat-${lastBlock.id}-${seatStr}-${Date.now()}-${i}`,
+          blockId: lastBlock.id,
+          blockName: lastBlock.name,
+          grandstand: lastBlock.grandstand || defaultGs,
+          section: lastBlock.section || defaultSec,
+          row: lastBlock.row || 'Row A',
+          seatNumber: seatStr,
+          numericSeat: nextNum,
+          sequenceIndex: baseSeq + i - 1,
+          status: 'available',
+        });
+      }
+      workingBlocks[lastIdx] = {
+        ...lastBlock,
+        seats: [...lastBlock.seats, ...addedSeats],
+      };
+    }
+  }
+
+  return workingBlocks;
+}
+
+/**
  * Synchronizes ticket.capacity, ticket.availableQuantity, and ticket.status from its seatBlocks.
  * For tickets without seatBlocks (or General Admission), returns the ticket with normalized status.
  */
 export function syncTicketCountsFromSeatBlocks(
   ticket: TicketType,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  options?: { preserveManualCountsIfMismatch?: boolean }
 ): TicketType {
   if (!hasActiveSeatBlocks(ticket)) {
     const avail = Math.max(0, Number(ticket.availableQuantity ?? 0));
@@ -357,7 +475,7 @@ export function syncTicketCountsFromSeatBlocks(
     };
   }
 
-  const { blocks } = releaseExpiredSeatHoldsInBlocks(ticket.seatBlocks, nowMs);
+  let { blocks } = releaseExpiredSeatHoldsInBlocks(ticket.seatBlocks, nowMs);
   let totalSeats = 0;
   let availableSeats = 0;
 
@@ -370,13 +488,46 @@ export function syncTicketCountsFromSeatBlocks(
     }
   }
 
+  // If the caller explicitly indicates the admin edited availableQuantity directly and it differs from blocks,
+  // reconcile the seatBlocks to match the admin's requested availableQuantity.
+  const requestedAvail = Number(ticket.availableQuantity);
+  if (
+    options?.preserveManualCountsIfMismatch &&
+    Number.isFinite(requestedAvail) &&
+    requestedAvail >= 0 &&
+    Math.round(requestedAvail) !== availableSeats
+  ) {
+    blocks = reconcileSeatBlocksWithTargetQuantity(
+      { ...ticket, seatBlocks: blocks },
+      Math.round(requestedAvail),
+      Number(ticket.capacity),
+      nowMs
+    );
+    totalSeats = 0;
+    availableSeats = 0;
+    for (const blk of blocks) {
+      for (const seat of blk.seats) {
+        totalSeats++;
+        if (seat.status === 'available') {
+          availableSeats++;
+        }
+      }
+    }
+  }
+
+  const manualCap = Number(ticket.capacity);
+  const resolvedCapacity =
+    options?.preserveManualCountsIfMismatch && Number.isFinite(manualCap) && manualCap > totalSeats
+      ? Math.round(manualCap)
+      : totalSeats;
+
   const status: TicketType['status'] =
     availableSeats <= 0 ? 'sold_out' : availableSeats < 10 ? 'low_inventory' : 'available';
 
   return {
     ...ticket,
     seatBlocks: blocks,
-    capacity: totalSeats,
+    capacity: Math.max(availableSeats, resolvedCapacity),
     availableQuantity: availableSeats,
     status,
   };

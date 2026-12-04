@@ -1,6 +1,6 @@
 {
   "name": "Mastrotickets",
-  "description": "Premium Formula 1 Grand Prix ticketing marketplace, grandstand reservations, concerts, and paddock hospitality.",
+  "description": "Trusted event and sports ticket reseller for live motorsports, concerts, music festivals, sports events, and VIP hospitality packages.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

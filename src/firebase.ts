@@ -31,26 +31,31 @@ const configuredDatabaseId = env.VITE_FIREBASE_DATABASE_ID;
 function createFirestoreInstance(): Firestore {
   try {
     return configuredDatabaseId
-      ? initializeFirestore(app, { experimentalForceLongPolling: true }, configuredDatabaseId)
-      : initializeFirestore(app, { experimentalForceLongPolling: true });
+      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, configuredDatabaseId)
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
   } catch {
     return configuredDatabaseId ? getFirestore(app, configuredDatabaseId) : getFirestore(app);
   }
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('unhandledrejection', (event) => {
-    const reason = event?.reason;
-    const name = reason?.name || '';
-    const message = typeof reason?.message === 'string' ? reason.message : String(reason || '');
-    if (
-      name === 'AbortError' ||
-      message.includes('signal is aborted without reason') ||
-      message.includes('The user aborted a request')
-    ) {
-      event.preventDefault();
-    }
-  });
+  window.addEventListener(
+    'unhandledrejection',
+    (event) => {
+      const reason = event?.reason;
+      const name = reason?.name || '';
+      const message = typeof reason?.message === 'string' ? reason.message : String(reason || '');
+      if (
+        name === 'AbortError' ||
+        message.includes('signal is aborted') ||
+        message.includes('The user aborted a request')
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },
+    true
+  );
 }
 
 export const db = createFirestoreInstance();

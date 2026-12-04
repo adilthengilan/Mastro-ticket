@@ -107,13 +107,13 @@ export const HelpPage: React.FC<HelpPageProps> = ({ navigate }) => {
               MastroTickets Concierge Desk
             </h3>
             <p className="text-xs text-[#64748B] mb-6 leading-relaxed">
-              Headquartered in Budapest, Hungary, our dedicated customer concierge desk assists with seating allocations, VIP hospitality packages, corporate group bookings, and e-ticket delivery across all live events.
+              As a trusted event and sports ticket reseller, our dedicated customer concierge desk assists with seating allocations, VIP hospitality packages, corporate group bookings, and e-ticket delivery across all live events.
             </p>
 
             <div className="space-y-3 text-xs text-[#475569]">
               <div className="flex items-start gap-3">
                 <MapPin className="w-4 h-4 text-[#123B67] shrink-0 mt-0.5" />
-                <span>Budapest, Hungary (Corporate Office)</span>
+                <span>Trusted Event &amp; Sports Ticket Reseller</span>
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-4 h-4 text-[#123B67] shrink-0" />

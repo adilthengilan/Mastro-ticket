@@ -44,21 +44,38 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
   const [stockError, setStockError] = useState<string | null>(null);
   const [isValidatingCheckout, setIsValidatingCheckout] = useState(false);
 
-  // Subtotal calculations
+  // Subtotal & VAT calculations (when ticket is marked as VAT Excluded)
   const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
   const serviceFees = 0;
-  const tax = 0;
+
+  const getItemVatInfo = (item: (typeof cart)[number]) => {
+    if (item.isAddon) return { vatExcluded: false, vatRate: 0, vatAmount: 0 };
+    const liveTicket = tickets.find((t) => t.id === item.ticketTypeId);
+    const vatIncluded =
+      item.vatIncluded !== undefined ? item.vatIncluded : liveTicket?.vatIncluded !== false;
+    const vatRate =
+      item.vatRate !== undefined ? Number(item.vatRate) : Number(liveTicket?.vatRate ?? 5);
+    const vatExcluded = vatIncluded === false && vatRate > 0;
+    const vatAmount = vatExcluded
+      ? Number(((item.unitPrice * item.quantity * vatRate) / 100).toFixed(2))
+      : 0;
+    return { vatExcluded, vatRate, vatAmount };
+  };
+
+  const tax = Number(
+    cart.reduce((acc, item) => acc + getItemVatInfo(item).vatAmount, 0).toFixed(2)
+  );
 
   let discountAmount = 0;
   if (appliedDiscount) {
     if (appliedDiscount.discountPercent) {
-      discountAmount = Math.round((subtotal * appliedDiscount.discountPercent) / 100);
+      discountAmount = Number(((subtotal * appliedDiscount.discountPercent) / 100).toFixed(2));
     } else if (appliedDiscount.discountAmount) {
       discountAmount = appliedDiscount.discountAmount;
     }
   }
 
-  const grandTotal = subtotal - discountAmount;
+  const grandTotal = Number(Math.max(0, subtotal + serviceFees + tax - discountAmount).toFixed(2));
 
   // Format timer mm:ss
   const formatTimer = (seconds: number) => {
@@ -254,14 +271,20 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                         </div>
 
                         {/* Line Price */}
-                        <div className="text-right">
-                          <div className="text-base font-bold text-[#111827] font-mono tabular-nums">
-                            {formatPrice(item.unitPrice * item.quantity)}
-                          </div>
-                          <div className="text-[10px] text-[#64748B]">
-                            ({formatPrice(item.unitPrice)} each)
-                          </div>
-                        </div>
+                        {(() => {
+                          const { vatExcluded, vatRate, vatAmount } = getItemVatInfo(item);
+                          return (
+                            <div className="text-right">
+                              <div className="text-base font-bold text-[#111827] font-mono tabular-nums">
+                                {formatPrice(item.unitPrice * item.quantity + vatAmount)}
+                              </div>
+                              <div className="text-[10px] text-[#64748B]">
+                                ({formatPrice(item.unitPrice)} each
+                                {vatExcluded ? ` + ${vatRate}% VAT` : ''})
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Remove Button */}
                         <button
@@ -339,6 +362,13 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                   <span>Tickets Subtotal:</span>
                   <span className="font-mono text-[#111827] font-semibold tabular-nums">{formatPrice(subtotal)}</span>
                 </div>
+
+                {tax > 0 && (
+                  <div className="flex justify-between">
+                    <span>VAT (Excluded):</span>
+                    <span className="font-mono text-[#111827] font-semibold tabular-nums">+{formatPrice(tax)}</span>
+                  </div>
+                )}
 
                 {appliedDiscount && (
                   <div className="flex justify-between text-[#15803D] font-medium">

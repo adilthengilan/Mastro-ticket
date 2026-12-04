@@ -3,35 +3,86 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M24WH4Z5"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+    </script>
     <script>
       (function() {
+        function isBenignAbort(reason, msg) {
+          var str = String(msg || (reason && (reason.message || reason.name || reason)) || '');
+          return (reason && reason.name === 'AbortError') ||
+            str.indexOf('AbortError') !== -1 ||
+            str.indexOf('signal is aborted') !== -1 ||
+            str.indexOf('aborted without reason') !== -1;
+        }
+        function makeAbortSafeFetch(nativeFetch) {
+          return function(input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            var isFirestoreStream = url.indexOf('firestore.googleapis.com') !== -1;
+            var p = nativeFetch.apply(this, arguments);
+            if (isFirestoreStream && p && typeof p.catch === 'function') {
+              return p.catch(function(err) {
+                if (isBenignAbort(err)) {
+                  return new Response('', { status: 200 });
+                }
+                throw err;
+              });
+            }
+            return p;
+          };
+        }
         try {
-          var _orig = window.fetch;
-          var _current = _orig;
+          var _safeOrig = makeAbortSafeFetch(window.fetch);
+          var _current = _safeOrig;
           Object.defineProperty(window, 'fetch', {
             configurable: true,
             enumerable: true,
-            get: function() { return _current || _orig; },
-            set: function(fn) { _current = fn; }
+            get: function() { return _current || _safeOrig; },
+            set: function(fn) {
+              if (typeof fn === 'function') {
+                _current = makeAbortSafeFetch(fn);
+              }
+            }
           });
         } catch (e) {
           try {
-            var _protoOrig = Window.prototype.fetch;
-            var _protoCurrent = _protoOrig;
+            var _protoSafeOrig = makeAbortSafeFetch(Window.prototype.fetch);
+            var _protoCurrent = _protoSafeOrig;
             Object.defineProperty(Window.prototype, 'fetch', {
               configurable: true,
               enumerable: true,
-              get: function() { return _protoCurrent || _protoOrig; },
-              set: function(fn) { _protoCurrent = fn; }
+              get: function() { return _protoCurrent || _protoSafeOrig; },
+              set: function(fn) {
+                if (typeof fn === 'function') {
+                  _protoCurrent = makeAbortSafeFetch(fn);
+                }
+              }
             });
           } catch (e2) {}
         }
+        try {
+          window.addEventListener('unhandledrejection', function(ev) {
+            if (isBenignAbort(ev && ev.reason)) {
+              ev.preventDefault();
+              ev.stopImmediatePropagation();
+            }
+          }, true);
+          window.addEventListener('error', function(ev) {
+            if (isBenignAbort(ev && ev.error, ev && ev.message)) {
+              ev.preventDefault();
+              ev.stopImmediatePropagation();
+            }
+          }, true);
+        } catch (e3) {}
       })();
     </script>
-    <title>Mastrotickets</title>
-    <meta name="description" content="Premium Formula 1 Grand Prix ticketing marketplace, grandstand reservations, concerts, and paddock hospitality." />
-    <meta property="og:title" content="Mastrotickets" />
-    <meta property="og:description" content="Premium Formula 1 Grand Prix ticketing marketplace, grandstand reservations, concerts, and paddock hospitality." />
+    <title>Mastrotickets | Trusted Event and Sports Ticket Reseller</title>
+    <meta name="description" content="Trusted event and sports ticket reseller for live motorsports, concerts, music festivals, sports events, and VIP hospitality packages." />
+    <meta property="og:title" content="Mastrotickets | Trusted Event and Sports Ticket Reseller" />
+    <meta property="og:description" content="Trusted event and sports ticket reseller for live motorsports, concerts, music festivals, sports events, and VIP hospitality packages." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/png" href="/assets/aistudio/mastro-logo_504ab54e.png" />

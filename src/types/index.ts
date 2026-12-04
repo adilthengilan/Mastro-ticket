@@ -390,6 +390,8 @@ export interface CartItem {
   allocatedSeats?: AllocatedSeatRecord[];
   unitPrice: number;
   fee: number;
+  vatIncluded?: boolean;
+  vatRate?: number;
   quantity: number;
   isAddon?: boolean;
   parentTicketId?: string;

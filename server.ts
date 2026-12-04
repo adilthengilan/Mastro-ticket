@@ -279,6 +279,8 @@ interface ServerCartItem {
   allocatedSeats?: AllocatedSeatRecord[];
   unitPrice: number;
   fee: number;
+  vatIncluded?: boolean;
+  vatRate?: number;
   quantity: number;
   isAddon?: boolean;
 }
@@ -2194,12 +2196,15 @@ async function startServer() {
         } else if (
           snapTicket &&
           typeof snapTicket.id === 'string' &&
-          paymentStore.tickets[snapTicket.id] &&
-          Array.isArray(snapTicket.seatBlocks) &&
-          !paymentStore.tickets[snapTicket.id].seatBlocks
+          paymentStore.tickets[snapTicket.id]
         ) {
-          paymentStore.tickets[snapTicket.id].seatBlocks = snapTicket.seatBlocks;
-          paymentStore.tickets[snapTicket.id].seatAllocationRules = snapTicket.seatAllocationRules;
+          paymentStore.tickets[snapTicket.id].vatIncluded = snapTicket.vatIncluded !== false;
+          paymentStore.tickets[snapTicket.id].vatRate =
+            typeof snapTicket.vatRate === 'number' ? snapTicket.vatRate : 5;
+          if (Array.isArray(snapTicket.seatBlocks) && !paymentStore.tickets[snapTicket.id].seatBlocks) {
+            paymentStore.tickets[snapTicket.id].seatBlocks = snapTicket.seatBlocks;
+            paymentStore.tickets[snapTicket.id].seatAllocationRules = snapTicket.seatAllocationRules;
+          }
         }
       }
     }
@@ -2386,6 +2391,10 @@ async function startServer() {
         }
       }
 
+      const ticketVatIncluded = catalogTicket.vatIncluded !== false;
+      const ticketVatRate =
+        typeof catalogTicket.vatRate === 'number' ? Math.max(0, catalogTicket.vatRate) : 5;
+
       authoritativeItems.push({
         id: String(rawItem.id || `ci-${Date.now()}-${ticketTypeId}`),
         eventId: catalogTicket.eventId || String(rawItem.eventId || ''),
@@ -2403,17 +2412,28 @@ async function startServer() {
         // Strictly use authoritative server price, never frontend unitPrice
         unitPrice: catalogTicket.price,
         fee: 0,
+        vatIncluded: ticketVatIncluded,
+        vatRate: ticketVatRate,
         quantity,
       });
     }
 
-    // Authoritative Server-Side Pricing Calculation (USD)
+    // Authoritative Server-Side Pricing Calculation (USD) including VAT when vatIncluded === false
     const subtotal = authoritativeItems.reduce(
       (sum, item) => sum + item.unitPrice * item.quantity,
       0
     );
     const serviceFee = 0;
-    const tax = 0;
+    const tax = Number(
+      authoritativeItems
+        .reduce((sum, item) => {
+          if (!item.isAddon && item.vatIncluded === false && Number(item.vatRate || 0) > 0) {
+            return sum + (item.unitPrice * item.quantity * Number(item.vatRate)) / 100;
+          }
+          return sum;
+        }, 0)
+        .toFixed(2)
+    );
 
     let discount = 0;
     let verifiedDiscountCode: string | undefined;
@@ -2428,7 +2448,7 @@ async function startServer() {
         discRecord.usedCount < discRecord.maxUsage
       ) {
         if (discRecord.discountPercent && discRecord.discountPercent > 0) {
-          discount = Math.round((subtotal * discRecord.discountPercent) / 100);
+          discount = Number(((subtotal * discRecord.discountPercent) / 100).toFixed(2));
         } else if (discRecord.discountAmount && discRecord.discountAmount > 0) {
           discount = discRecord.discountAmount;
         }
@@ -2437,7 +2457,7 @@ async function startServer() {
       }
     }
 
-    const total = Math.max(0, subtotal + serviceFee + tax - discount);
+    const total = Number(Math.max(0, subtotal + serviceFee + tax - discount).toFixed(2));
     const totalInCents = Math.round(total * 100);
 
     if (totalInCents < 50) {
@@ -2601,11 +2621,16 @@ async function startServer() {
     const totalQuantity = authoritativeItems.reduce((sum, i) => sum + i.quantity, 0);
     let remainingCentsToAllocate = totalInCents;
 
+    const preDiscountGross = subtotal + tax;
     const stripeLineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = authoritativeItems.map(
       (item, idx) => {
         const isLast = idx === authoritativeItems.length - 1;
-        const rawLineCents = Math.round(item.unitPrice * 100) * item.quantity;
-        const discountRatio = subtotal > 0 ? total / subtotal : 1;
+        const itemVatMultiplier =
+          !item.isAddon && item.vatIncluded === false && Number(item.vatRate || 0) > 0
+            ? 1 + Number(item.vatRate) / 100
+            : 1;
+        const rawLineCents = Math.round(item.unitPrice * itemVatMultiplier * 100) * item.quantity;
+        const discountRatio = preDiscountGross > 0 ? total / preDiscountGross : 1;
         const discountedLineCents = isLast
           ? remainingCentsToAllocate
           : Math.max(item.quantity, Math.round(rawLineCents * discountRatio));
@@ -2613,9 +2638,12 @@ async function startServer() {
         remainingCentsToAllocate = Math.max(0, remainingCentsToAllocate - unitAmountCents * item.quantity);
 
         const descParts = [
-          `${item.eventName} (${item.circuit})`,
-          `${item.raceDay} · Section: ${item.section}`,
+          `${item.eventName}${item.circuit ? ` (${item.circuit})` : ''}`,
+          `${item.raceDay}${item.section ? ` · Section: ${item.section}` : ''}`,
         ];
+        if (!item.isAddon && item.vatIncluded === false && Number(item.vatRate || 0) > 0) {
+          descParts.push(`Includes +${item.vatRate}% VAT`);
+        }
         if (verifiedDiscountCode && discount > 0) {
           descParts.push(`Promo ${verifiedDiscountCode} applied (-$${discount})`);
         }

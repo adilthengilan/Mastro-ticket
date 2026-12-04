@@ -39,7 +39,7 @@ interface AdminSeatInventoryManagerProps {
   selectedTicketId: string;
   onSelectEventId: (eventId: string) => void;
   onSelectTicketId: (ticketId: string) => void;
-  onUpdateTicket: (updatedTicket: TicketType) => void;
+  onUpdateTicket: (updatedTicket: TicketType) => Promise<TicketType> | void;
   onInspectOrder: (order: Order) => void;
   onNotify: (message: string) => void;
 }
@@ -98,12 +98,25 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
   const [newBlockRow, setNewBlockRow] = useState<string>('');
   const [newBlockSeatsInput, setNewBlockSeatsInput] = useState<string>('1, 2');
 
-  // Block inline editing state
+  // Block inline editing state (including seat numbers list)
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [editBlockName, setEditBlockName] = useState<string>('');
   const [editBlockGrandstand, setEditBlockGrandstand] = useState<string>('');
   const [editBlockSection, setEditBlockSection] = useState<string>('');
   const [editBlockRow, setEditBlockRow] = useState<string>('');
+  const [editBlockSeatsString, setEditBlockSeatsString] = useState<string>('');
+
+  // Individual seat inline editing state
+  const [editingSeatId, setEditingSeatId] = useState<string | null>(null);
+  const [editingSeatNumberValue, setEditingSeatNumberValue] = useState<string>('');
+
+  // Quick Ticket Price & Count editor state
+  const [quickPrice, setQuickPrice] = useState<number>(0);
+  const [quickAvailQty, setQuickAvailQty] = useState<number>(0);
+  const [quickCapacity, setQuickCapacity] = useState<number>(0);
+  const [quickVatIncluded, setQuickVatIncluded] = useState<boolean>(true);
+  const [quickVatRate, setQuickVatRate] = useState<number>(5);
+  const [isSavingTicketChanges, setIsSavingTicketChanges] = useState<boolean>(false);
 
   // Per-block add seat input
   const [addSeatInputs, setAddSeatInputs] = useState<Record<string, string>>({});
@@ -131,7 +144,24 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
     setNewBlockSection(defaultSec);
     const nextIdx = Array.isArray(activeTicket.seatBlocks) ? activeTicket.seatBlocks.length : 0;
     setNewBlockName(indexToBlockLabel(nextIdx));
-  }, [activeTicket?.id]);
+
+    const sum = computeTicketSeatSummary(activeTicket);
+    setQuickPrice(Number(activeTicket.price) || 0);
+    setQuickAvailQty(sum.availableSeats);
+    setQuickCapacity(Math.max(sum.totalSeats, Number(activeTicket.capacity) || 0));
+    setQuickVatIncluded(activeTicket.vatIncluded ?? true);
+    setQuickVatRate(Number(activeTicket.vatRate ?? 5));
+    setEditingBlockId(null);
+    setEditingSeatId(null);
+  }, [
+    activeTicket?.id,
+    activeTicket?.price,
+    activeTicket?.availableQuantity,
+    activeTicket?.capacity,
+    activeTicket?.vatIncluded,
+    activeTicket?.vatRate,
+    activeTicket?.seatBlocks,
+  ]);
 
   const seatSummary = useMemo(
     () => (activeTicket ? computeTicketSeatSummary(activeTicket) : null),
@@ -165,27 +195,65 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
     );
   }
 
-  const commitSeatBlocksUpdate = (
+  const commitSeatBlocksUpdate = async (
     nextBlocks: SeatBlock[],
     toastMsg: string,
     overrideAssignedSeating?: boolean
   ) => {
-    const reindexed = nextBlocks.map((b, idx) => ({
-      ...b,
-      displayOrder: idx + 1,
-    }));
-    const updatedTicket = syncTicketCountsFromSeatBlocks({
-      ...activeTicket,
-      isAssignedSeating:
-        overrideAssignedSeating !== undefined
-          ? overrideAssignedSeating
-          : reindexed.length > 0
-          ? true
-          : activeTicket.isAssignedSeating,
-      seatBlocks: reindexed,
-    });
-    onUpdateTicket(updatedTicket);
-    onNotify(toastMsg);
+    setIsSavingTicketChanges(true);
+    try {
+      const reindexed = nextBlocks.map((b, idx) => ({
+        ...b,
+        displayOrder: idx + 1,
+      }));
+      const updatedTicket = syncTicketCountsFromSeatBlocks({
+        ...activeTicket,
+        isAssignedSeating:
+          overrideAssignedSeating !== undefined
+            ? overrideAssignedSeating
+            : reindexed.length > 0
+            ? true
+            : activeTicket.isAssignedSeating,
+        seatBlocks: reindexed,
+      });
+      await onUpdateTicket(updatedTicket);
+      onNotify(toastMsg);
+    } catch (err: any) {
+      onNotify(`Failed to save seat changes: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsSavingTicketChanges(false);
+    }
+  };
+
+  const handleSaveQuickPriceAndCounts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingTicketChanges(true);
+    try {
+      const cleanPrice = Math.max(0, Number(quickPrice) || 0);
+      const cleanAvail = Math.max(0, Math.round(Number(quickAvailQty) || 0));
+      const cleanCap = Math.max(cleanAvail, Math.round(Number(quickCapacity) || cleanAvail));
+
+      const synced = syncTicketCountsFromSeatBlocks(
+        {
+          ...activeTicket,
+          price: cleanPrice,
+          availableQuantity: cleanAvail,
+          capacity: cleanCap,
+          vatIncluded: quickVatIncluded,
+          vatRate: Math.max(0, Number(quickVatRate) || 0),
+        },
+        Date.now(),
+        { preserveManualCountsIfMismatch: true }
+      );
+      await onUpdateTicket(synced);
+      onNotify(
+        `Saved "${activeTicket.name}": Price $${cleanPrice}, Available Qty ${synced.availableQuantity}, Capacity ${synced.capacity}.`
+      );
+    } catch (err: any) {
+      onNotify(`Failed to update ticket: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsSavingTicketChanges(false);
+    }
   };
 
   const handleToggleSeatingMode = (isAssigned: boolean) => {
@@ -352,32 +420,104 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
     setEditBlockGrandstand(block.grandstand);
     setEditBlockSection(block.section);
     setEditBlockRow(block.row || '');
+    const editableSeats = block.seats
+      .filter((s) => s.status !== 'sold' && s.status !== 'held')
+      .map((s) => s.seatNumber);
+    setEditBlockSeatsString(editableSeats.join(', '));
   };
 
   const handleSaveBlockMetadata = (blockId: string) => {
+    const parsedSeatNumbers = parseSeatNumbersInput(editBlockSeatsString);
     const nextBlocks = sortedBlocks.map((b) => {
       if (b.id !== blockId) return b;
       const nextName = editBlockName.trim() || b.name;
       const nextGs = editBlockGrandstand.trim() || b.grandstand;
       const nextSec = editBlockSection.trim() || b.section;
       const nextRow = editBlockRow.trim() || undefined;
-      return {
-        ...b,
-        name: nextName,
-        grandstand: nextGs,
-        section: nextSec,
-        row: nextRow,
-        seats: b.seats.map((s) => ({
+
+      const lockedSeats = b.seats.filter((s) => s.status === 'sold' || s.status === 'held');
+      const lockedNumbers = new Set(lockedSeats.map((s) => s.seatNumber.toLowerCase()));
+      const existingUnsignedByNum = new Map(
+        b.seats
+          .filter((s) => s.status !== 'sold' && s.status !== 'held')
+          .map((s) => [s.seatNumber.toLowerCase(), s])
+      );
+
+      const desiredUnlockedNums =
+        parsedSeatNumbers.length > 0
+          ? parsedSeatNumbers.filter((n) => !lockedNumbers.has(n.toLowerCase()))
+          : b.seats
+              .filter((s) => s.status !== 'sold' && s.status !== 'held')
+              .map((s) => s.seatNumber);
+
+      const rebuiltUnlockedSeats: SeatInventoryItem[] = desiredUnlockedNums.map((seatNum, idx) => {
+        const prev = existingUnsignedByNum.get(seatNum.toLowerCase());
+        const parsedNum = /^\d+$/.test(seatNum) ? parseInt(seatNum, 10) : undefined;
+        return {
+          id: prev?.id || `${b.id}-s${Date.now()}-${idx}-${seatNum.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+          blockId: b.id,
+          blockName: nextName,
+          grandstand: nextGs,
+          section: nextSec,
+          row: nextRow,
+          seatNumber: seatNum,
+          numericSeat: parsedNum,
+          sequenceIndex: idx,
+          status: prev?.status === 'disabled' ? 'disabled' : 'available',
+        };
+      });
+
+      const combinedSeats = [
+        ...lockedSeats.map((s) => ({
           ...s,
           blockName: nextName,
           grandstand: nextGs,
           section: nextSec,
           row: nextRow,
         })),
+        ...rebuiltUnlockedSeats,
+      ].map((s, idx) => ({
+        ...s,
+        sequenceIndex: idx,
+      }));
+
+      return {
+        ...b,
+        name: nextName,
+        grandstand: nextGs,
+        section: nextSec,
+        row: nextRow,
+        seats: combinedSeats,
       };
     });
     setEditingBlockId(null);
-    commitSeatBlocksUpdate(nextBlocks, 'Updated seat block metadata.');
+    commitSeatBlocksUpdate(nextBlocks, 'Updated seat block details and seat numbers.');
+  };
+
+  const handleSaveSingleSeatNumber = (blockId: string, seat: SeatInventoryItem) => {
+    const cleanNum = editingSeatNumberValue.trim();
+    if (!cleanNum) {
+      setEditingSeatId(null);
+      return;
+    }
+    const parsedNum = /^\d+$/.test(cleanNum) ? parseInt(cleanNum, 10) : undefined;
+    const nextBlocks = sortedBlocks.map((b) => {
+      if (b.id !== blockId) return b;
+      return {
+        ...b,
+        seats: b.seats.map((s) =>
+          s.id === seat.id
+            ? {
+                ...s,
+                seatNumber: cleanNum,
+                numericSeat: parsedNum,
+              }
+            : s
+        ),
+      };
+    });
+    setEditingSeatId(null);
+    commitSeatBlocksUpdate(nextBlocks, `Updated seat number to Seat ${cleanNum}.`);
   };
 
   const handleToggleSeatDisable = (blockId: string, seat: SeatInventoryItem) => {
@@ -514,7 +654,7 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleReleaseExpiredHoldsNow}
@@ -523,8 +663,116 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
               <RefreshCw className="w-3.5 h-3.5 text-[#123B67]" />
               <span>Purge Expired Seat Holds</span>
             </button>
+            <button
+              type="button"
+              disabled={isSavingTicketChanges}
+              onClick={() =>
+                commitSeatBlocksUpdate(
+                  sortedBlocks,
+                  `Saved all seat blocks & inventory for "${activeTicket.name}".`
+                )
+              }
+              className="px-4 py-2 bg-[#15803D] hover:bg-[#166534] text-white rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-2xs disabled:opacity-50"
+            >
+              {isSavingTicketChanges ? 'Saving...' : 'Save & Sync Inventory'}
+            </button>
           </div>
         </div>
+
+        {/* Direct Quick Edit Bar for Price, Ticket Count (Available Qty) & Total Capacity */}
+        <form
+          onSubmit={handleSaveQuickPriceAndCounts}
+          className="p-3.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-[#0B1F3A] uppercase tracking-wider">
+              Quick Edit Ticket Price, Ticket Count & Capacity — "{activeTicket.name}" ({activeTicket.raceDay})
+            </span>
+            <span className="text-[11px] text-[#64748B]">
+              {activeTicket.isAssignedSeating
+                ? 'Editing Available Qty automatically adjusts seat blocks to match'
+                : 'General Admission quantity-based inventory'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 items-end text-xs">
+            <div>
+              <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                Ticket Price ($)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={quickPrice}
+                onChange={(e) => setQuickPrice(Number(e.target.value))}
+                className="w-full px-3 py-1.5 bg-white border border-[#CBD5E1] rounded-lg font-mono font-bold text-[#0B1F3A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                Ticket Count (Available)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={quickAvailQty}
+                onChange={(e) => {
+                  const val = Math.max(0, Number(e.target.value) || 0);
+                  setQuickAvailQty(val);
+                  if (val > quickCapacity) setQuickCapacity(val);
+                }}
+                className="w-full px-3 py-1.5 bg-white border border-[#CBD5E1] rounded-lg font-mono font-bold text-[#15803D]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                Total Capacity
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={quickCapacity}
+                onChange={(e) => setQuickCapacity(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full px-3 py-1.5 bg-white border border-[#CBD5E1] rounded-lg font-mono font-bold text-[#0B1F3A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                VAT Mode
+              </label>
+              <select
+                value={quickVatIncluded ? 'included' : 'excluded'}
+                onChange={(e) => setQuickVatIncluded(e.target.value === 'included')}
+                className="w-full px-2.5 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs font-semibold text-[#0B1F3A] cursor-pointer"
+              >
+                <option value="included">VAT Included</option>
+                <option value="excluded">+ VAT Excluded</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-1">
+                VAT Rate (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.1"
+                value={quickVatRate}
+                onChange={(e) => setQuickVatRate(Number(e.target.value))}
+                className="w-full px-3 py-1.5 bg-white border border-[#CBD5E1] rounded-lg font-mono text-[#0B1F3A]"
+              />
+            </div>
+            <div>
+              <button
+                type="submit"
+                disabled={isSavingTicketChanges}
+                className="w-full py-1.5 px-3 bg-[#123B67] hover:bg-[#1D5288] text-white rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer shadow-2xs disabled:opacity-50"
+              >
+                {isSavingTicketChanges ? 'Saving...' : 'Update Price & Count'}
+              </button>
+            </div>
+          </div>
+        </form>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
@@ -1061,46 +1309,78 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
                   {/* Block Header */}
                   <div className="bg-white px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
                     {isEditingThis ? (
-                      <div className="flex flex-wrap items-center gap-2 text-xs flex-1">
-                        <input
-                          type="text"
-                          value={editBlockName}
-                          onChange={(e) => setEditBlockName(e.target.value)}
-                          placeholder="Block Name"
-                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded font-bold text-[#0B1F3A] w-28"
-                        />
-                        <input
-                          type="text"
-                          value={editBlockGrandstand}
-                          onChange={(e) => setEditBlockGrandstand(e.target.value)}
-                          placeholder="Grandstand"
-                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-36"
-                        />
-                        <input
-                          type="text"
-                          value={editBlockSection}
-                          onChange={(e) => setEditBlockSection(e.target.value)}
-                          placeholder="Section"
-                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-32"
-                        />
-                        <input
-                          type="text"
-                          value={editBlockRow}
-                          onChange={(e) => setEditBlockRow(e.target.value)}
-                          placeholder="Row"
-                          className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-20"
-                        />
+                      <div className="flex flex-wrap items-end gap-2 text-xs flex-1">
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-0.5">
+                            Block Name
+                          </label>
+                          <input
+                            type="text"
+                            value={editBlockName}
+                            onChange={(e) => setEditBlockName(e.target.value)}
+                            placeholder="Block Name"
+                            className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded font-bold text-[#0B1F3A] w-28"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-0.5">
+                            Grandstand
+                          </label>
+                          <input
+                            type="text"
+                            value={editBlockGrandstand}
+                            onChange={(e) => setEditBlockGrandstand(e.target.value)}
+                            placeholder="Grandstand"
+                            className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-36"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-0.5">
+                            Section
+                          </label>
+                          <input
+                            type="text"
+                            value={editBlockSection}
+                            onChange={(e) => setEditBlockSection(e.target.value)}
+                            placeholder="Section"
+                            className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-32"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#64748B] uppercase mb-0.5">
+                            Row
+                          </label>
+                          <input
+                            type="text"
+                            value={editBlockRow}
+                            onChange={(e) => setEditBlockRow(e.target.value)}
+                            placeholder="Row"
+                            className="px-2.5 py-1 bg-[#F5F7FA] border border-[#CBD5E1] rounded text-[#0B1F3A] w-20"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-[180px]">
+                          <label className="block text-[10px] font-bold text-[#123B67] uppercase mb-0.5">
+                            Seat Numbers (e.g. 1, 2, 3 or 10-15)
+                          </label>
+                          <input
+                            type="text"
+                            value={editBlockSeatsString}
+                            onChange={(e) => setEditBlockSeatsString(e.target.value)}
+                            placeholder="1, 2, 3, 4"
+                            className="w-full px-2.5 py-1 bg-white border border-[#123B67] rounded font-mono font-bold text-[#0B1F3A]"
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleSaveBlockMetadata(block.id)}
-                          className="px-3 py-1 bg-[#15803D] text-white rounded font-bold cursor-pointer"
+                          className="px-3 py-1.5 bg-[#15803D] hover:bg-[#166534] text-white rounded font-bold cursor-pointer"
                         >
-                          Save
+                          Save Block & Seats
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingBlockId(null)}
-                          className="px-2.5 py-1 bg-slate-200 text-slate-700 rounded cursor-pointer"
+                          className="px-2.5 py-1.5 bg-slate-200 text-slate-700 rounded cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -1218,9 +1498,40 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
                           >
                             <div>
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-black text-sm">
-                                  Seat {seat.seatNumber}
-                                </span>
+                                {editingSeatId === seat.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      value={editingSeatNumberValue}
+                                      onChange={(e) => setEditingSeatNumberValue(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleSaveSingleSeatNumber(block.id, seat);
+                                        }
+                                      }}
+                                      className="w-16 px-1.5 py-0.5 bg-white border border-[#123B67] rounded font-mono font-bold text-xs text-[#0B1F3A]"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveSingleSeatNumber(block.id, seat)}
+                                      className="px-1.5 py-0.5 bg-[#15803D] text-white rounded text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingSeatId(null)}
+                                      className="px-1 py-0.5 bg-slate-200 text-slate-700 rounded text-[10px] cursor-pointer"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono font-black text-sm">
+                                    Seat {seat.seatNumber}
+                                  </span>
+                                )}
                                 <span
                                   className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                                     isSold
@@ -1267,6 +1578,17 @@ export const AdminSeatInventoryManager: React.FC<AdminSeatInventoryManagerProps>
                               </div>
                             ) : (
                               <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingSeatId(seat.id);
+                                    setEditingSeatNumberValue(seat.seatNumber);
+                                  }}
+                                  title="Edit seat number"
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#F5F7FA] hover:bg-[#E2E8F0] text-[#123B67] cursor-pointer"
+                                >
+                                  Edit #
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleToggleSeatDisable(block.id, seat)}

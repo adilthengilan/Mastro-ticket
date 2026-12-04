@@ -18,6 +18,7 @@ interface CheckoutPageProps {
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCompleted }) => {
   const {
     cart,
+    tickets,
     formatPrice,
     appliedDiscount,
     initiateStripeCheckoutSession,
@@ -34,17 +35,34 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
 
   const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
   const serviceFees = 0;
-  const tax = 0;
+
+  const getItemVatInfo = (item: (typeof cart)[number]) => {
+    if (item.isAddon) return { vatExcluded: false, vatRate: 0, vatAmount: 0 };
+    const liveTicket = tickets.find((t) => t.id === item.ticketTypeId);
+    const vatIncluded =
+      item.vatIncluded !== undefined ? item.vatIncluded : liveTicket?.vatIncluded !== false;
+    const vatRate =
+      item.vatRate !== undefined ? Number(item.vatRate) : Number(liveTicket?.vatRate ?? 5);
+    const vatExcluded = vatIncluded === false && vatRate > 0;
+    const vatAmount = vatExcluded
+      ? Number(((item.unitPrice * item.quantity * vatRate) / 100).toFixed(2))
+      : 0;
+    return { vatExcluded, vatRate, vatAmount };
+  };
+
+  const tax = Number(
+    cart.reduce((acc, item) => acc + getItemVatInfo(item).vatAmount, 0).toFixed(2)
+  );
 
   let discountAmount = 0;
   if (appliedDiscount) {
     if (appliedDiscount.discountPercent) {
-      discountAmount = Math.round((subtotal * appliedDiscount.discountPercent) / 100);
+      discountAmount = Number(((subtotal * appliedDiscount.discountPercent) / 100).toFixed(2));
     } else if (appliedDiscount.discountAmount) {
       discountAmount = appliedDiscount.discountAmount;
     }
   }
-  const grandTotal = subtotal - discountAmount;
+  const grandTotal = Number(Math.max(0, subtotal + serviceFees + tax - discountAmount).toFixed(2));
 
   // Form State
   const [customerName, setCustomerName] = useState(
@@ -423,7 +441,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   <input
                     type="text"
                     required
-                    placeholder="Budapest"
+                    placeholder="Enter your city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full px-3 py-2 bg-[#F5F7FA] border border-[#E2E8F0] rounded text-[#111827] focus:border-[#0B1F3A] focus:outline-none placeholder:text-[#94A3B8]"
@@ -528,17 +546,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
               </h3>
 
               <div className="py-3 space-y-2.5 text-xs border-b border-[#E2E8F0]">
-                {cart.map((item) => (
-                  <div key={item.id} className="flex justify-between text-[#475569]">
-                    <div className="truncate pr-2">
-                      <p className="font-semibold text-[#111827] truncate">{item.ticketName}</p>
-                      <p className="text-[11px] text-[#64748B]">{item.raceDay} · Qty {item.quantity}</p>
+                {cart.map((item) => {
+                  const { vatExcluded, vatRate } = getItemVatInfo(item);
+                  return (
+                    <div key={item.id} className="flex justify-between text-[#475569]">
+                      <div className="truncate pr-2">
+                        <p className="font-semibold text-[#111827] truncate">{item.ticketName}</p>
+                        <p className="text-[11px] text-[#64748B]">
+                          {item.raceDay} · Qty {item.quantity}
+                          {vatExcluded ? ` (+${vatRate}% VAT)` : ''}
+                        </p>
+                      </div>
+                      <span className="font-mono text-[#111827] font-semibold tabular-nums shrink-0">
+                        {formatPrice(item.unitPrice * item.quantity)}
+                      </span>
                     </div>
-                    <span className="font-mono text-[#111827] font-semibold tabular-nums shrink-0">
-                      {formatPrice(item.unitPrice * item.quantity)}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="py-3 space-y-2 text-xs text-[#64748B] border-b border-[#E2E8F0]">
@@ -546,6 +570,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate, onOrderCom
                   <span>Subtotal:</span>
                   <span className="font-mono text-[#111827] font-semibold">{formatPrice(subtotal)}</span>
                 </div>
+                {tax > 0 && (
+                  <div className="flex justify-between">
+                    <span>VAT (Excluded):</span>
+                    <span className="font-mono text-[#111827] font-semibold">+{formatPrice(tax)}</span>
+                  </div>
+                )}
                 {appliedDiscount && (
                   <div className="flex justify-between text-[#15803D]">
                     <span>Discount:</span>
